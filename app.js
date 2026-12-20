@@ -366,18 +366,20 @@
     const accounts = accountsMap && typeof accountsMap === "object" ? accountsMap : {};
     let changed = false;
 
-    if (!accounts[DEFAULT_ADMIN_USERNAME]) {
+    const existingAdmin = accounts[DEFAULT_ADMIN_USERNAME];
+    if (!existingAdmin || !existingAdmin.seededV2) {
       accounts[DEFAULT_ADMIN_USERNAME] = {
         username: DEFAULT_ADMIN_USERNAME,
-        displayName: "Admin",
+        displayName: (existingAdmin && existingAdmin.displayName) || "Admin",
         role: "admin",
         salt: DEFAULT_ADMIN_SALT,
         passwordHash: DEFAULT_ADMIN_HASH,
-        createdAt: Date.now(),
+        createdAt: (existingAdmin && existingAdmin.createdAt) || Date.now(),
+        seededV2: true,
       };
       changed = true;
-    } else if (accounts[DEFAULT_ADMIN_USERNAME].role !== "admin") {
-      accounts[DEFAULT_ADMIN_USERNAME].role = "admin";
+    } else if (existingAdmin.role !== "admin") {
+      existingAdmin.role = "admin";
       changed = true;
     }
 
@@ -451,6 +453,9 @@
       const salt = randomHex(12);
       acc.salt = salt;
       acc.passwordHash = hashPassword(password, salt);
+    }
+    if (key === DEFAULT_ADMIN_USERNAME) {
+      acc.seededV2 = true;
     }
     return { ok: true, error: "", account: acc };
   }
