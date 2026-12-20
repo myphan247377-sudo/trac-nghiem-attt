@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261221b">
+  <link rel="stylesheet" href="styles.css?v=20261221c">
 </head>
 <body>
   <!-- TOP HEADER -->
@@ -130,15 +130,8 @@
           <div class="field">
             <label>3. Chế độ làm bài</label>
             <div class="mode-grid">
-              <label class="mode-option active" data-mode="practice">
-                <input type="radio" name="mode" value="practice" checked>
-                <div class="mode-option-title">Luyện tập (Hiện đúng/sai ngay)</div>
-                <div class="mode-option-desc">
-                  Chọn đáp án là biết ngay đúng hay sai, đồng thời cập nhật trực tiếp bộ đếm <strong>Đúng: X / Tổng</strong>.
-                </div>
-              </label>
-              <label class="mode-option" data-mode="exam">
-                <input type="radio" name="mode" value="exam">
+              <label class="mode-option active" data-mode="exam">
+                <input type="radio" name="mode" value="exam" checked>
                 <div class="mode-option-title">Thi thử (Chấm khi nộp bài)</div>
                 <div class="mode-option-desc">
                   Ẩn đáp án đúng trong lúc làm bài; có thể đổi đáp án tự do và chỉ chấm điểm <strong>X / Tổng</strong> khi nộp.
@@ -169,7 +162,7 @@
       <div class="quiz-toolbar">
         <div class="quiz-toolbar-left">
           <div class="score-pill" id="quiz-score-pill">
-            <span class="score-pill-label" id="quiz-score-label">Đúng:</span>
+            <span class="score-pill-label" id="quiz-score-label">Đã chọn:</span>
             <span class="score-pill-value" id="quiz-score-value">0 / 20</span>
           </div>
           <div class="timer-pill" id="quiz-timer" title="Thời gian đã làm">00:00</div>
@@ -529,7 +522,7 @@
     </div>
   </footer>
 
-  <script src="questions.js?v=20261221b"></script>
-  <script src="app.js?v=20261221b"></script>
+  <script src="questions.js?v=20261221c"></script>
+  <script src="app.js?v=20261221c"></script>
 </body>
 </html>

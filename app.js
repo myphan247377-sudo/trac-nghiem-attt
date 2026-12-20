@@ -234,7 +234,7 @@
       sessionId: `ses_${Date.now()}_${randomHex(4)}`,
       scopeKey: config.scopeKey,
       scopeLabel: config.scopeLabel,
-      mode: config.mode || "practice",
+      mode: "exam",
       requestedCount: requestedCount,
       poolIds: poolQuestions.map((q) => q.id),
       items,
@@ -518,7 +518,7 @@
   const state = {
     currentUser: null,
     selectedCount: "20",
-    selectedMode: "practice",
+    selectedMode: "exam",
     session: null,
     lastAttempt: null,
     lastSessionIds: [],
@@ -954,8 +954,7 @@
     const scope = findScopeByKey($("setup-scope").value);
     if (scope.questions.length === 0) return;
 
-    const modeRadio = document.querySelector('input[name="mode"]:checked');
-    state.selectedMode = modeRadio ? modeRadio.value : "practice";
+    state.selectedMode = "exam";
 
     startQuizFromPool(
       scope.questions,
@@ -963,7 +962,7 @@
       {
         scopeKey: scope.key,
         scopeLabel: scope.shortLabel,
-        mode: state.selectedMode,
+        mode: "exam",
       },
       null
     );
@@ -1400,7 +1399,7 @@
       {
         scopeKey: "wrong_from_attempt",
         scopeLabel: `Ôn câu sai (${pool.length} câu)`,
-        mode: "practice",
+        mode: "exam",
       },
       null
     );
@@ -1534,7 +1533,7 @@
       {
         scopeKey: att.scopeKey || "history_redo",
         scopeLabel: att.scopeLabel || "Làm lại từ lịch sử",
-        mode: att.mode || "practice",
+        mode: "exam",
       },
       ids
     );
@@ -2114,7 +2113,7 @@
       return;
     }
 
-    if (e.key === "Enter" && state.session.mode === "practice") {
+    if (e.key === "Enter") {
       const answered = state.session.answers[state.session.currentIndex] !== undefined;
       if (answered) {
         e.preventDefault();
