@@ -353,6 +353,26 @@ code {
   padding: 6px 12px;
 }
 
+.btn-xs {
+  font-size: 0.72rem;
+  padding: 3px 8px;
+  border-width: 1px;
+}
+
+.pw-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.pw-value {
+  font-family: var(--font-mono);
+  font-size: 0.86rem;
+  font-weight: 600;
+  min-width: 56px;
+}
+
 .btn-lg {
   font-size: 0.98rem;
   font-weight: 700;
@@ -1807,6 +1827,16 @@ select:focus {
 @media (max-width: 480px) {
   .brand-name {
     display: none;
+  }
+
+  .header-actions,
+  .user-chip {
+    gap: 6px;
+  }
+
+  .header-actions .btn-sm {
+    font-size: 0.76rem;
+    padding: 5px 8px;
   }
 
   .nav-btn {

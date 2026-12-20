@@ -1750,6 +1750,121 @@
     showEl(alert);
   }
 
+  function setCpAlert(msg) {
+    const alert = $("cp-alert");
+    if (!msg) {
+      hideEl(alert);
+      alert.textContent = "";
+      return;
+    }
+    alert.textContent = msg;
+    showEl(alert);
+  }
+
+  function createPasswordCell(passwordText) {
+    const wrap = document.createElement("div");
+    wrap.className = "pw-cell";
+
+    const val = document.createElement("span");
+    val.className = "pw-value";
+    const hasPw = typeof passwordText === "string" && passwordText.length > 0;
+    val.textContent = hasPw ? "••••••" : "—";
+    wrap.appendChild(val);
+
+    if (hasPw) {
+      let revealed = false;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn btn-outline btn-xs";
+      btn.textContent = "Hiện";
+      btn.addEventListener("click", () => {
+        revealed = !revealed;
+        val.textContent = revealed ? passwordText : "••••••";
+        btn.textContent = revealed ? "Ẩn" : "Hiện";
+      });
+      wrap.appendChild(btn);
+    }
+
+    return wrap;
+  }
+
+  function openChangePasswordModal() {
+    setCpAlert("");
+    $("cp-old-password").value = "";
+    $("cp-new-password").value = "";
+    $("cp-confirm-password").value = "";
+    $("modal-cp-meta").textContent = `TÀI KHOẢN @${state.currentUser || ""}`;
+    showEl($("modal-change-password"));
+    $("cp-old-password").focus();
+  }
+
+  function closeChangePasswordModal() {
+    hideEl($("modal-change-password"));
+    setCpAlert("");
+    $("cp-old-password").value = "";
+    $("cp-new-password").value = "";
+    $("cp-confirm-password").value = "";
+  }
+
+  async function handleChangePasswordSubmit(e) {
+    e.preventDefault();
+    const oldPassword = $("cp-old-password").value;
+    const newPassword = $("cp-new-password").value;
+    const confirmPassword = $("cp-confirm-password").value;
+
+    if (!oldPassword || !newPassword || !confirmPassword) {
+      setCpAlert("Vui lòng nhập đầy đủ cả 3 ô mật khẩu.");
+      return;
+    }
+    if (newPassword.length < 3) {
+      setCpAlert("Mật khẩu mới cần tối thiểu 3 ký tự.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setCpAlert("Mật khẩu xác nhận không khớp.");
+      return;
+    }
+
+    const btn = $("btn-cp-submit");
+    const origText = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "Đang lưu...";
+    setCpAlert("");
+
+    try {
+      const res = await callRpc("rpc_change_my_password", {
+        p_token: state.sessionToken,
+        p_old_password: oldPassword,
+        p_new_password: newPassword,
+      });
+
+      if (res && res.error === "UNAUTHORIZED") {
+        closeChangePasswordModal();
+        handleUnauthorized();
+        return;
+      }
+      if (!res || !res.ok) {
+        setCpAlert((res && res.error) || "Không thể đổi mật khẩu.");
+        return;
+      }
+
+      $("cp-old-password").value = "";
+      $("cp-new-password").value = "";
+      $("cp-confirm-password").value = "";
+      setCpAlert("✓ Đổi mật khẩu thành công!");
+
+      if (isCurrentUserAdmin() && !$("view-admin").classList.contains("hidden")) {
+        await refreshAdminUsers();
+        renderAdminView();
+      }
+    } catch (err) {
+      setCpAlert(`Lỗi kết nối máy chủ: ${err.message}`);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = origText;
+    }
+  }
+
   function renderAdminView() {
     const query = ($("admin-search").value || "").trim().toLowerCase();
     const allList = state.adminUsers.slice();
@@ -1790,6 +1905,9 @@
       const tdName = document.createElement("td");
       tdName.style.fontWeight = "600";
       tdName.textContent = acc.displayName || acc.username;
+
+      const tdPw = document.createElement("td");
+      tdPw.appendChild(createPasswordCell(acc.password));
 
       const tdRole = document.createElement("td");
       const roleBadge = document.createElement("span");
@@ -1844,6 +1962,7 @@
 
       tr.appendChild(tdUser);
       tr.appendChild(tdName);
+      tr.appendChild(tdPw);
       tr.appendChild(tdRole);
       tr.appendChild(tdDate);
       tr.appendChild(tdStats);
@@ -1992,6 +2111,7 @@
       const fields = [
         { label: "Tên đăng nhập", value: `@${acc.username}` },
         { label: "Tên hiển thị", value: acc.displayName || acc.username },
+        { label: "Mật khẩu", isPassword: true, value: acc.password },
         { label: "Vai trò", value: acc.role === "admin" ? "Quản trị viên (Admin)" : "Thành viên" },
         { label: "Ngày tạo", value: formatDateTime(acc.createdAt || Date.now()) },
       ];
@@ -2001,11 +2121,15 @@
         const lbl = document.createElement("span");
         lbl.className = "user-info-label";
         lbl.textContent = f.label;
-        const val = document.createElement("span");
-        val.className = "user-info-value";
-        val.textContent = f.value;
         box.appendChild(lbl);
-        box.appendChild(val);
+        if (f.isPassword) {
+          box.appendChild(createPasswordCell(f.value));
+        } else {
+          const val = document.createElement("span");
+          val.className = "user-info-value";
+          val.textContent = f.value;
+          box.appendChild(val);
+        }
         profileEl.appendChild(box);
       });
 
@@ -2133,6 +2257,10 @@
       }
       if (!$("modal-user-form").classList.contains("hidden")) {
         closeUserFormModal();
+        return;
+      }
+      if (!$("modal-change-password").classList.contains("hidden")) {
+        closeChangePasswordModal();
         return;
       }
     }
@@ -2362,6 +2490,15 @@
     $("btn-ui-close").addEventListener("click", closeUserInfoModal);
     $("modal-user-info").addEventListener("click", (e) => {
       if (e.target === $("modal-user-info")) closeUserInfoModal();
+    });
+
+    // Change password (all users)
+    $("btn-change-password").addEventListener("click", openChangePasswordModal);
+    $("btn-cp-close").addEventListener("click", closeChangePasswordModal);
+    $("btn-cp-cancel").addEventListener("click", closeChangePasswordModal);
+    $("form-change-password").addEventListener("submit", handleChangePasswordSubmit);
+    $("modal-change-password").addEventListener("click", (e) => {
+      if (e.target === $("modal-change-password")) closeChangePasswordModal();
     });
 
     // Modal
