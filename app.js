@@ -7,10 +7,13 @@
   "use strict";
 
   const STORAGE_KEYS = {
-    ACCOUNTS: "attt_accounts_v1",
-    SESSION: "attt_session_v1",
-    HISTORY: "attt_history_v1",
+    SESSION_TOKEN: "attt_session_token_v2",
     THEME: "attt_theme_v1",
+  };
+
+  const SUPABASE_CONFIG = {
+    url: "https://ahqlccqulxwpgppgsxhd.supabase.co",
+    publishableKey: "sb_publishable_q5c9ZY4ZD7_R8MnE-dNoyg_S-QcLh17",
   };
 
   const DISPLAY_LETTERS = ["A", "B", "C", "D"];
@@ -406,8 +409,8 @@
         error: "Tên đăng nhập phải dài 2–24 ký tự, chỉ gồm chữ thường không dấu, số, dấu _ hoặc -.",
       };
     }
-    if (password.length < 4) {
-      return { ok: false, error: "Mật khẩu cần tối thiểu 4 ký tự." };
+    if (password.length < 3) {
+      return { ok: false, error: "Mật khẩu cần tối thiểu 3 ký tự." };
     }
     if (accountsMap[username]) {
       return { ok: false, error: `Tài khoản "@${username}" đã tồn tại.` };
@@ -437,8 +440,8 @@
     const password = String((payload && payload.password) || "");
     const role = payload && payload.role === "admin" ? "admin" : "user";
 
-    if (password && password.length < 4) {
-      return { ok: false, error: "Mật khẩu mới cần tối thiểu 4 ký tự." };
+    if (password && password.length < 3) {
+      return { ok: false, error: "Mật khẩu mới cần tối thiểu 3 ký tự." };
     }
     if (key === DEFAULT_ADMIN_USERNAME && role !== "admin") {
       return { ok: false, error: `Không thể gỡ quyền Admin của tài khoản gốc "@${DEFAULT_ADMIN_USERNAME}".` };
@@ -514,9 +517,13 @@
     QUESTION_MAP[q.id] = q;
   });
 
-  // App state
+  // App state (synced with Supabase PostgreSQL via RPC)
   const state = {
+    sessionToken: null,
     currentUser: null,
+    currentUserObj: null,
+    myAttempts: [],
+    adminUsers: [],
     selectedCount: "20",
     selectedMode: "exam",
     session: null,
@@ -541,84 +548,117 @@
     while (el.firstChild) el.removeChild(el.firstChild);
   }
 
-  /* ==================== SAFE STORAGE LAYER ==================== */
+  /* ==================== SUPABASE RPC CLIENT ==================== */
 
-  function readJSON(key, fallback) {
+  function saveSessionToken(token) {
+    state.sessionToken = token || null;
     try {
-      const raw = localStorage.getItem(key);
-      if (!raw) return fallback;
-      const parsed = JSON.parse(raw);
-      return parsed !== null && typeof parsed === "object" ? parsed : fallback;
+      if (token) {
+        localStorage.setItem(STORAGE_KEYS.SESSION_TOKEN, token);
+      } else {
+        localStorage.removeItem(STORAGE_KEYS.SESSION_TOKEN);
+      }
     } catch (_err) {
-      return fallback;
+      // ignore storage errors
     }
   }
 
-  function writeJSON(key, value) {
+  function loadSessionToken() {
     try {
-      localStorage.setItem(key, JSON.stringify(value));
-      return true;
+      return localStorage.getItem(STORAGE_KEYS.SESSION_TOKEN) || null;
     } catch (_err) {
-      return false;
+      return null;
     }
+  }
+
+  async function callRpc(fnName, params) {
+    const endpoint = `${SUPABASE_CONFIG.url}/rest/v1/rpc/${fnName}`;
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        apikey: SUPABASE_CONFIG.publishableKey,
+        Authorization: `Bearer ${SUPABASE_CONFIG.publishableKey}`,
+      },
+      body: JSON.stringify(params || {}),
+    });
+
+    let data = null;
+    try {
+      data = await res.json();
+    } catch (_err) {
+      data = null;
+    }
+
+    if (!res.ok) {
+      const msg =
+        (data && (data.message || data.error || data.hint)) ||
+        `Lỗi kết nối máy chủ (${res.status})`;
+      throw new Error(msg);
+    }
+
+    return data || { ok: false, error: "Phản hồi không hợp lệ từ máy chủ." };
+  }
+
+  function handleUnauthorized() {
+    stopTimer();
+    saveSessionToken(null);
+    state.currentUser = null;
+    state.currentUserObj = null;
+    state.myAttempts = [];
+    state.adminUsers = [];
+    state.session = null;
+    state.lastAttempt = null;
+    setAuthAlert("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+    switchView("auth");
   }
 
   function getAccounts() {
-    return readJSON(STORAGE_KEYS.ACCOUNTS, {});
-  }
-
-  function saveAccounts(accounts) {
-    return writeJSON(STORAGE_KEYS.ACCOUNTS, accounts);
-  }
-
-  function ensureDefaultAdmin() {
-    const res = ensureDefaultAdminMap(getAccounts());
-    if (res.changed) {
-      saveAccounts(res.accounts);
+    const map = {};
+    if (state.currentUserObj) {
+      map[state.currentUserObj.username] = state.currentUserObj;
     }
-    return res.accounts;
+    state.adminUsers.forEach((u) => {
+      map[u.username] = u;
+    });
+    return map;
   }
 
   function isCurrentUserAdmin() {
-    if (!state.currentUser) return false;
-    const acc = getAccounts()[state.currentUser];
-    return Boolean(acc && acc.role === "admin");
+    return Boolean(state.currentUserObj && state.currentUserObj.role === "admin");
   }
 
-  function getAllHistory() {
-    return readJSON(STORAGE_KEYS.HISTORY, {});
+  function getUserHistory(_username) {
+    return Array.isArray(state.myAttempts) ? state.myAttempts : [];
   }
 
-  function saveAllHistory(historyMap) {
-    return writeJSON(STORAGE_KEYS.HISTORY, historyMap);
+  async function refreshMyAttempts() {
+    if (!state.sessionToken) return [];
+    const res = await callRpc("rpc_get_my_attempts", { p_token: state.sessionToken });
+    if (res && res.error === "UNAUTHORIZED") {
+      handleUnauthorized();
+      return [];
+    }
+    if (res && res.ok && Array.isArray(res.attempts)) {
+      state.myAttempts = res.attempts;
+      updateHistoryBadge();
+    }
+    return state.myAttempts;
   }
 
-  function getUserHistory(username) {
-    if (!username) return [];
-    const all = getAllHistory();
-    const list = all[username];
-    return Array.isArray(list) ? list : [];
-  }
-
-  function appendUserAttempt(username, attempt) {
-    const all = getAllHistory();
-    const list = Array.isArray(all[username]) ? all[username] : [];
-    list.unshift(attempt);
-    all[username] = list;
-    saveAllHistory(all);
-  }
-
-  function deleteUserAttempt(username, attemptId) {
-    const all = getAllHistory();
-    const list = Array.isArray(all[username]) ? all[username] : [];
-    all[username] = list.filter((a) => a.id !== attemptId);
-    saveAllHistory(all);
-  }
-
-  function clearUserHistory(username) {
-    const all = getAllHistory();
-    all[username] = [];
-    saveAllHistory(all);
+  async function refreshAdminUsers() {
+    if (!state.sessionToken || !isCurrentUserAdmin()) return [];
+    const res = await callRpc("rpc_admin_list_users", { p_token: state.sessionToken });
+    if (res && res.error === "UNAUTHORIZED") {
+      handleUnauthorized();
+      return [];
+    }
+    if (res && res.ok && Array.isArray(res.users)) {
+      state.adminUsers = res.users;
+    } else if (res && res.error) {
+      setAdminAlert(res.error === "FORBIDDEN" ? "Bạn không có quyền quản trị." : res.error);
+    }
+    return state.adminUsers;
   }
 
   /* ==================== THEME ==================== */
@@ -714,18 +754,15 @@
     showEl(alert);
   }
 
-  function enterAccount(username) {
-    state.currentUser = username;
-    try {
-      localStorage.setItem(STORAGE_KEYS.SESSION, username);
-    } catch (_err) {
-      // ignore
-    }
+  async function enterAccount(userObj) {
+    state.currentUser = userObj.username;
+    state.currentUserObj = userObj;
+    await refreshMyAttempts();
     renderSetupView();
     switchView("setup");
   }
 
-  function handleLogin(e) {
+  async function handleLogin(e) {
     e.preventDefault();
     const rawUser = $("login-username").value.trim().toLowerCase();
     const password = $("login-password").value;
@@ -735,40 +772,62 @@
       return;
     }
 
-    const accounts = ensureDefaultAdmin();
-    const acc = accounts[rawUser];
-    if (!acc) {
-      setAuthAlert("Tài khoản không tồn tại. Vui lòng liên hệ quản trị viên để được cấp tài khoản.");
-      return;
+    const submitBtn = $("form-login").querySelector('button[type="submit"]');
+    const origText = submitBtn ? submitBtn.textContent : "";
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Đang đăng nhập...";
     }
-
-    const expected = hashPassword(password, acc.salt);
-    if (expected !== acc.passwordHash) {
-      setAuthAlert("Mật khẩu không chính xác. Vui lòng thử lại.");
-      return;
-    }
-
     setAuthAlert("");
-    $("login-password").value = "";
-    enterAccount(rawUser);
+
+    try {
+      const res = await callRpc("rpc_login", {
+        p_username: rawUser,
+        p_password: password,
+      });
+
+      if (!res || !res.ok || !res.token || !res.user) {
+        setAuthAlert((res && res.error) || "Đăng nhập thất bại. Vui lòng thử lại.");
+        return;
+      }
+
+      saveSessionToken(res.token);
+      $("login-password").value = "";
+      await enterAccount(res.user);
+    } catch (err) {
+      setAuthAlert(`Không thể kết nối cơ sở dữ liệu Supabase: ${err.message || "Lỗi mạng"}`);
+    } finally {
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = origText;
+      }
+    }
   }
 
-  function handleLogout() {
+  async function handleLogout() {
     if (state.session && !state.session.finished) {
       const ok = window.confirm("Bạn đang làm bài dở. Đăng xuất sẽ hủy lượt làm hiện tại. Tiếp tục?");
       if (!ok) return;
     }
+    const token = state.sessionToken;
     stopTimer();
+    saveSessionToken(null);
     state.session = null;
     state.lastAttempt = null;
     state.currentUser = null;
-    try {
-      localStorage.removeItem(STORAGE_KEYS.SESSION);
-    } catch (_err) {
-      // ignore
-    }
+    state.currentUserObj = null;
+    state.myAttempts = [];
+    state.adminUsers = [];
     setAuthAlert("");
     switchView("auth");
+
+    if (token) {
+      try {
+        await callRpc("rpc_logout", { p_token: token });
+      } catch (_err) {
+        // ignore logout network errors
+      }
+    }
   }
 
   /* ==================== SCOPE CATALOG ==================== */
@@ -1203,7 +1262,7 @@
     );
   }
 
-  function handleSubmitQuiz() {
+  async function handleSubmitQuiz() {
     const ses = state.session;
     if (!ses || ses.finished) return;
     const scores = computeScores(ses.items, ses.answers);
@@ -1221,9 +1280,26 @@
 
     if (!ses.saved) {
       const attempt = createAttemptRecord(ses);
-      appendUserAttempt(state.currentUser, attempt);
       ses.saved = true;
       state.lastAttempt = attempt;
+      state.myAttempts.unshift(attempt);
+      updateHistoryBadge();
+
+      try {
+        const res = await callRpc("rpc_save_attempt", {
+          p_token: state.sessionToken,
+          p_attempt: attempt,
+        });
+        if (res && res.error === "UNAUTHORIZED") {
+          handleUnauthorized();
+          return;
+        }
+        if (res && !res.ok) {
+          console.error("Save attempt failed:", res.error);
+        }
+      } catch (err) {
+        console.error("Save attempt network error:", err);
+      }
     }
 
     state.resultFilter = "all";
@@ -1501,10 +1577,22 @@
       btnDel.type = "button";
       btnDel.className = "btn btn-ghost btn-sm";
       btnDel.textContent = "Xóa";
-      btnDel.addEventListener("click", () => {
+      btnDel.addEventListener("click", async () => {
         if (!window.confirm("Xóa lượt làm bài này khỏi lịch sử?")) return;
-        deleteUserAttempt(state.currentUser, att.id);
-        renderHistoryView();
+        try {
+          const res = await callRpc("rpc_delete_my_attempt", {
+            p_token: state.sessionToken,
+            p_attempt_id: att.id,
+          });
+          if (res && res.error === "UNAUTHORIZED") {
+            handleUnauthorized();
+            return;
+          }
+          state.myAttempts = state.myAttempts.filter((a) => a.id !== att.id);
+          renderHistoryView();
+        } catch (err) {
+          setHistAlert(`Không thể xóa lượt làm bài: ${err.message}`);
+        }
       });
 
       actWrap.appendChild(btnView);
@@ -1581,7 +1669,7 @@
     if (!file) return;
 
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       try {
         const data = JSON.parse(String(reader.result || ""));
         const incoming = Array.isArray(data)
@@ -1595,47 +1683,47 @@
           return;
         }
 
-        const all = getAllHistory();
-        const existing = Array.isArray(all[state.currentUser]) ? all[state.currentUser] : [];
-        const existingIds = new Set(existing.map((x) => x.id));
-        let added = 0;
-
-        incoming.forEach((item) => {
-          if (
-            item &&
-            typeof item === "object" &&
-            typeof item.id === "string" &&
-            Array.isArray(item.items) &&
-            typeof item.total === "number" &&
-            !existingIds.has(item.id)
-          ) {
-            existing.push(item);
-            existingIds.add(item.id);
-            added += 1;
-          }
+        const res = await callRpc("rpc_import_my_attempts", {
+          p_token: state.sessionToken,
+          p_attempts: incoming,
         });
+        if (res && res.error === "UNAUTHORIZED") {
+          handleUnauthorized();
+          return;
+        }
+        if (!res || !res.ok) {
+          setHistAlert((res && res.error) || "Không thể nhập sao lưu lên Supabase.");
+          return;
+        }
 
-        existing.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
-        all[state.currentUser] = existing;
-        saveAllHistory(all);
+        await refreshMyAttempts();
         renderHistoryView();
-        setHistAlert(`Nhập sao lưu thành công: đã thêm ${added} lượt làm bài mới vào tài khoản @${state.currentUser}.`);
+        setHistAlert(`Nhập sao lưu thành công: đã thêm ${res.added || 0} lượt làm bài mới vào tài khoản @${state.currentUser}.`);
       } catch (_err) {
-        setHistAlert("Không thể đọc file JSON. Hãy kiểm tra lại định dạng file.");
+        setHistAlert("Không thể đọc file JSON hoặc kết nối Supabase. Hãy kiểm tra lại.");
       }
     };
     reader.readAsText(file, "utf-8");
   }
 
-  function handleClearHistory() {
+  async function handleClearHistory() {
     const attempts = getUserHistory(state.currentUser);
     if (attempts.length === 0) return;
     if (!window.confirm(`Xóa toàn bộ ${attempts.length} lượt làm bài của tài khoản @${state.currentUser}? Hành động này không thể hoàn tác.`)) {
       return;
     }
-    clearUserHistory(state.currentUser);
-    setHistAlert("Đã xóa toàn bộ lịch sử làm bài.");
-    renderHistoryView();
+    try {
+      const res = await callRpc("rpc_clear_my_attempts", { p_token: state.sessionToken });
+      if (res && res.error === "UNAUTHORIZED") {
+        handleUnauthorized();
+        return;
+      }
+      state.myAttempts = [];
+      setHistAlert("Đã xóa toàn bộ lịch sử làm bài.");
+      renderHistoryView();
+    } catch (err) {
+      setHistAlert(`Không thể xóa lịch sử: ${err.message}`);
+    }
   }
 
   /* ==================== ADMIN VIEW ==================== */
@@ -1663,16 +1751,8 @@
   }
 
   function renderAdminView() {
-    const accounts = ensureDefaultAdmin();
-    const allHistory = getAllHistory();
     const query = ($("admin-search").value || "").trim().toLowerCase();
-
-    const allList = Object.values(accounts).sort((a, b) => {
-      if (a.username === DEFAULT_ADMIN_USERNAME) return -1;
-      if (b.username === DEFAULT_ADMIN_USERNAME) return 1;
-      if (a.role !== b.role) return a.role === "admin" ? -1 : 1;
-      return a.username.localeCompare(b.username);
-    });
+    const allList = state.adminUsers.slice();
 
     $("admin-total-badge").textContent = `${allList.length} tài khoản`;
 
@@ -1697,8 +1777,7 @@
     hideEl($("admin-empty"));
 
     filtered.forEach((acc) => {
-      const attempts = Array.isArray(allHistory[acc.username]) ? allHistory[acc.username] : [];
-      const stats = computeAccountStats(attempts);
+      const totalAttempts = Number(acc.totalAttempts || 0);
       const isRootAdmin = acc.username === DEFAULT_ADMIN_USERNAME;
       const isSelf = acc.username === state.currentUser;
 
@@ -1725,8 +1804,8 @@
       const tdStats = document.createElement("td");
       tdStats.className = "hist-mono";
       tdStats.textContent =
-        stats.totalAttempts > 0
-          ? `${stats.totalAttempts} lượt · TB ${stats.avgPercent}%`
+        totalAttempts > 0
+          ? `${totalAttempts} lượt · TB ${acc.avgPercent}%`
           : "Chưa làm bài";
 
       const tdAct = document.createElement("td");
@@ -1786,7 +1865,7 @@
     $("uf-password").value = "";
     $("uf-password-label").textContent = isEdit
       ? "Mật khẩu mới (để trống nếu giữ nguyên)"
-      : "Mật khẩu (tối thiểu 4 ký tự)";
+      : "Mật khẩu (tối thiểu 3 ký tự)";
     $("uf-role").value = isEdit && account.role === "admin" ? "admin" : "user";
     const lockRole =
       Boolean(isEdit) &&
@@ -1806,7 +1885,7 @@
     setUserFormAlert("");
   }
 
-  function handleUserFormSubmit(e) {
+  async function handleUserFormSubmit(e) {
     e.preventDefault();
     const mode = $("uf-mode").value;
     const username = $("uf-username").value.trim().toLowerCase();
@@ -1814,146 +1893,188 @@
     const password = $("uf-password").value;
     const role = $("uf-role").value;
 
-    const accounts = ensureDefaultAdmin();
-    let res;
-    if (mode === "edit") {
-      res = updateAccountRecord(
-        accounts,
-        username,
-        { displayName, password, role },
-        state.currentUser
+    const btn = $("btn-uf-submit");
+    const origText = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "Đang lưu...";
+    setUserFormAlert("");
+
+    try {
+      const rpcName = mode === "edit" ? "rpc_admin_update_user" : "rpc_admin_create_user";
+      const res = await callRpc(rpcName, {
+        p_token: state.sessionToken,
+        p_username: username,
+        p_display_name: displayName,
+        p_password: password,
+        p_role: role,
+      });
+
+      if (res && res.error === "UNAUTHORIZED") {
+        closeUserFormModal();
+        handleUnauthorized();
+        return;
+      }
+      if (!res || !res.ok || !res.user) {
+        setUserFormAlert((res && res.error) || "Không thể lưu tài khoản.");
+        return;
+      }
+
+      if (res.user.username === state.currentUser) {
+        state.currentUserObj = res.user;
+      }
+
+      closeUserFormModal();
+      setAdminAlert(
+        mode === "edit"
+          ? `Đã cập nhật tài khoản "@${res.user.username}".`
+          : `Đã thêm tài khoản mới "@${res.user.username}".`
       );
-    } else {
-      res = createAccountRecord(accounts, { username, displayName, password, role });
+      await refreshAdminUsers();
+      renderAdminView();
+    } catch (err) {
+      setUserFormAlert(`Lỗi kết nối máy chủ: ${err.message}`);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = origText;
     }
-
-    if (!res.ok) {
-      setUserFormAlert(res.error);
-      return;
-    }
-
-    saveAccounts(accounts);
-    closeUserFormModal();
-    setAdminAlert(
-      mode === "edit"
-        ? `Đã cập nhật tài khoản "@${res.account.username}".`
-        : `Đã thêm tài khoản mới "@${res.account.username}".`
-    );
-    renderAdminView();
   }
 
-  function handleAdminDeleteUser(username) {
-    const accounts = ensureDefaultAdmin();
-    const historyMap = getAllHistory();
+  async function handleAdminDeleteUser(username) {
     if (!window.confirm(`Xóa tài khoản "@${username}" cùng toàn bộ lịch sử làm bài của họ?`)) {
       return;
     }
-    const res = deleteAccountRecord(accounts, historyMap, username, state.currentUser);
-    if (!res.ok) {
-      setAdminAlert(res.error);
-      return;
+    try {
+      const res = await callRpc("rpc_admin_delete_user", {
+        p_token: state.sessionToken,
+        p_username: username,
+      });
+      if (res && res.error === "UNAUTHORIZED") {
+        handleUnauthorized();
+        return;
+      }
+      if (!res || !res.ok) {
+        setAdminAlert((res && res.error) || "Không thể xóa tài khoản.");
+        return;
+      }
+      setAdminAlert(`Đã xóa tài khoản "@${username}".`);
+      await refreshAdminUsers();
+      renderAdminView();
+    } catch (err) {
+      setAdminAlert(`Lỗi kết nối máy chủ: ${err.message}`);
     }
-    saveAccounts(accounts);
-    saveAllHistory(historyMap);
-    setAdminAlert(`Đã xóa tài khoản "@${username}".`);
-    renderAdminView();
   }
 
-  function openUserInfoModal(username) {
-    const acc = getAccounts()[username];
-    if (!acc) return;
-    const attempts = getUserHistory(username);
-    const stats = computeAccountStats(attempts);
-
-    $("modal-user-info-meta").textContent =
-      acc.role === "admin" ? "THÔNG TIN QUẢN TRỊ VIÊN" : "THÔNG TIN THÀNH VIÊN";
-    $("modal-user-info-title").textContent = `@${acc.username}`;
-
-    const profileEl = $("user-info-profile");
-    clearEl(profileEl);
-    const fields = [
-      { label: "Tên đăng nhập", value: `@${acc.username}` },
-      { label: "Tên hiển thị", value: acc.displayName || acc.username },
-      { label: "Vai trò", value: acc.role === "admin" ? "Quản trị viên (Admin)" : "Thành viên" },
-      { label: "Ngày tạo", value: formatDateTime(acc.createdAt || Date.now()) },
-    ];
-    fields.forEach((f) => {
-      const box = document.createElement("div");
-      box.className = "user-info-item";
-      const lbl = document.createElement("span");
-      lbl.className = "user-info-label";
-      lbl.textContent = f.label;
-      const val = document.createElement("span");
-      val.className = "user-info-value";
-      val.textContent = f.value;
-      box.appendChild(lbl);
-      box.appendChild(val);
-      profileEl.appendChild(box);
-    });
-
-    $("ui-kpi-attempts").textContent = String(stats.totalAttempts);
-    $("ui-kpi-avg").textContent = stats.avgPercent !== null ? `${stats.avgPercent}%` : "—";
-    $("ui-kpi-best").textContent = stats.bestLabel !== null ? stats.bestLabel : "—";
-    $("ui-kpi-answered").textContent = String(stats.totalAnswered);
-
-    const tbody = $("ui-history-tbody");
-    clearEl(tbody);
-
-    if (attempts.length === 0) {
-      hideEl($("ui-history-wrap"));
-      showEl($("ui-history-empty"));
-    } else {
-      showEl($("ui-history-wrap"));
-      hideEl($("ui-history-empty"));
-      attempts.forEach((att) => {
-        const tr = document.createElement("tr");
-
-        const tdTime = document.createElement("td");
-        tdTime.className = "hist-mono";
-        tdTime.textContent = formatDateTime(att.timestamp);
-
-        const tdScope = document.createElement("td");
-        const scopeTitle = document.createElement("div");
-        scopeTitle.className = "hist-scope-title";
-        scopeTitle.textContent = att.scopeLabel || "Bài trắc nghiệm";
-        const modeBadge = document.createElement("span");
-        modeBadge.className = "hist-mode-badge";
-        modeBadge.textContent = att.mode === "practice" ? "LUYỆN TẬP" : "THI THỬ";
-        tdScope.appendChild(scopeTitle);
-        tdScope.appendChild(modeBadge);
-
-        const tdScore = document.createElement("td");
-        tdScore.className = "hist-score";
-        tdScore.textContent = `${att.correct} / ${att.total}`;
-
-        const tdPct = document.createElement("td");
-        tdPct.className = "hist-mono";
-        tdPct.textContent = `${att.percent}%`;
-
-        const tdDur = document.createElement("td");
-        tdDur.className = "hist-mono";
-        tdDur.textContent = formatDuration(att.durationSec);
-
-        const tdView = document.createElement("td");
-        tdView.className = "col-actions";
-        const btnView = document.createElement("button");
-        btnView.type = "button";
-        btnView.className = "btn btn-outline btn-sm";
-        btnView.textContent = "Chi tiết";
-        btnView.addEventListener("click", () => openHistoryModal(att));
-        tdView.appendChild(btnView);
-
-        tr.appendChild(tdTime);
-        tr.appendChild(tdScope);
-        tr.appendChild(tdScore);
-        tr.appendChild(tdPct);
-        tr.appendChild(tdDur);
-        tr.appendChild(tdView);
-        tbody.appendChild(tr);
+  async function openUserInfoModal(username) {
+    try {
+      const res = await callRpc("rpc_admin_get_user_attempts", {
+        p_token: state.sessionToken,
+        p_username: username,
       });
-    }
+      if (res && res.error === "UNAUTHORIZED") {
+        handleUnauthorized();
+        return;
+      }
+      if (!res || !res.ok || !res.user) {
+        setAdminAlert((res && res.error) || "Không thể tải thông tin tài khoản.");
+        return;
+      }
 
-    showEl($("modal-user-info"));
+      const acc = res.user;
+      const attempts = Array.isArray(res.attempts) ? res.attempts : [];
+      const stats = computeAccountStats(attempts);
+
+      $("modal-user-info-meta").textContent =
+        acc.role === "admin" ? "THÔNG TIN QUẢN TRỊ VIÊN" : "THÔNG TIN THÀNH VIÊN";
+      $("modal-user-info-title").textContent = `@${acc.username}`;
+
+      const profileEl = $("user-info-profile");
+      clearEl(profileEl);
+      const fields = [
+        { label: "Tên đăng nhập", value: `@${acc.username}` },
+        { label: "Tên hiển thị", value: acc.displayName || acc.username },
+        { label: "Vai trò", value: acc.role === "admin" ? "Quản trị viên (Admin)" : "Thành viên" },
+        { label: "Ngày tạo", value: formatDateTime(acc.createdAt || Date.now()) },
+      ];
+      fields.forEach((f) => {
+        const box = document.createElement("div");
+        box.className = "user-info-item";
+        const lbl = document.createElement("span");
+        lbl.className = "user-info-label";
+        lbl.textContent = f.label;
+        const val = document.createElement("span");
+        val.className = "user-info-value";
+        val.textContent = f.value;
+        box.appendChild(lbl);
+        box.appendChild(val);
+        profileEl.appendChild(box);
+      });
+
+      $("ui-kpi-attempts").textContent = String(stats.totalAttempts);
+      $("ui-kpi-avg").textContent = stats.avgPercent !== null ? `${stats.avgPercent}%` : "—";
+      $("ui-kpi-best").textContent = stats.bestLabel !== null ? stats.bestLabel : "—";
+      $("ui-kpi-answered").textContent = String(stats.totalAnswered);
+
+      const tbody = $("ui-history-tbody");
+      clearEl(tbody);
+
+      if (attempts.length === 0) {
+        hideEl($("ui-history-wrap"));
+        showEl($("ui-history-empty"));
+      } else {
+        showEl($("ui-history-wrap"));
+        hideEl($("ui-history-empty"));
+        attempts.forEach((att) => {
+          const tr = document.createElement("tr");
+
+          const tdTime = document.createElement("td");
+          tdTime.className = "hist-mono";
+          tdTime.textContent = formatDateTime(att.timestamp);
+
+          const tdScope = document.createElement("td");
+          const scopeTitle = document.createElement("div");
+          scopeTitle.className = "hist-scope-title";
+          scopeTitle.textContent = att.scopeLabel || "Bài trắc nghiệm";
+          const modeBadge = document.createElement("span");
+          modeBadge.className = "hist-mode-badge";
+          modeBadge.textContent = att.mode === "practice" ? "LUYỆN TẬP" : "THI THỬ";
+          tdScope.appendChild(scopeTitle);
+          tdScope.appendChild(modeBadge);
+
+          const tdScore = document.createElement("td");
+          tdScore.className = "hist-score";
+          tdScore.textContent = `${att.correct} / ${att.total}`;
+
+          const tdPct = document.createElement("td");
+          tdPct.className = "hist-mono";
+          tdPct.textContent = `${att.percent}%`;
+
+          const tdDur = document.createElement("td");
+          tdDur.className = "hist-mono";
+          tdDur.textContent = formatDuration(att.durationSec);
+
+          const tdView = document.createElement("td");
+          tdView.className = "col-actions";
+          const btnView = document.createElement("button");
+          btnView.type = "button";
+          btnView.className = "btn btn-outline btn-sm";
+          btnView.textContent = "Chi tiết";
+          btnView.addEventListener("click", () => openHistoryModal(att));
+          tdView.appendChild(btnView);
+
+          tr.appendChild(tdTime);
+          tr.appendChild(tdScope);
+          tr.appendChild(tdScore);
+          tr.appendChild(tdPct);
+          tr.appendChild(tdDur);
+          tr.appendChild(tdView);
+          tbody.appendChild(tr);
+        });
+      }
+
+      showEl($("modal-user-info"));
+    } catch (err) {
+      setAdminAlert(`Lỗi tải thông tin tài khoản: ${err.message}`);
+    }
   }
 
   function closeUserInfoModal() {
@@ -1962,94 +2083,39 @@
     clearEl($("ui-history-tbody"));
   }
 
-  function handleAdminExportAll() {
-    const accounts = ensureDefaultAdmin();
-    const history = getAllHistory();
-    const payload = {
-      app: "trac-nghiem-attt-admin",
-      version: 1,
-      exportedAt: new Date().toISOString(),
-      accounts,
-      history,
-    };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const d = new Date();
-    const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `quan-ly-attt-backup-${stamp}.json`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
-    setAdminAlert(`Đã xuất sao lưu ${Object.keys(accounts).length} tài khoản và toàn bộ lịch sử.`);
-  }
-
-  function handleAdminImportAll(e) {
-    const file = e.target.files && e.target.files[0];
-    e.target.value = "";
-    if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = () => {
-      try {
-        const data = JSON.parse(String(reader.result || ""));
-        if (!data || typeof data !== "object" || !data.accounts || typeof data.accounts !== "object") {
-          setAdminAlert("File sao lưu không hợp lệ (thiếu dữ liệu tài khoản).");
-          return;
-        }
-
-        const accounts = ensureDefaultAdmin();
-        let addedUsers = 0;
-        let updatedUsers = 0;
-
-        Object.keys(data.accounts).forEach((rawKey) => {
-          const key = rawKey.toLowerCase();
-          const inc = data.accounts[rawKey];
-          if (!inc || typeof inc !== "object" || !inc.salt || !inc.passwordHash) return;
-          if (!accounts[key]) {
-            accounts[key] = {
-              username: key,
-              displayName: inc.displayName || key,
-              role: key === DEFAULT_ADMIN_USERNAME ? "admin" : (inc.role === "admin" ? "admin" : "user"),
-              salt: inc.salt,
-              passwordHash: inc.passwordHash,
-              createdAt: inc.createdAt || Date.now(),
-            };
-            addedUsers += 1;
-          } else {
-            updatedUsers += 1;
-          }
-        });
-        saveAccounts(accounts);
-
-        if (data.history && typeof data.history === "object") {
-          const historyMap = getAllHistory();
-          Object.keys(data.history).forEach((rawUser) => {
-            const user = rawUser.toLowerCase();
-            const incomingList = Array.isArray(data.history[rawUser]) ? data.history[rawUser] : [];
-            const existingList = Array.isArray(historyMap[user]) ? historyMap[user] : [];
-            const seenIds = new Set(existingList.map((x) => x.id));
-            incomingList.forEach((att) => {
-              if (att && typeof att.id === "string" && Array.isArray(att.items) && !seenIds.has(att.id)) {
-                existingList.push(att);
-                seenIds.add(att.id);
-              }
-            });
-            existingList.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
-            historyMap[user] = existingList;
-          });
-          saveAllHistory(historyMap);
-        }
-
-        renderAdminView();
-        setAdminAlert(`Nhập sao lưu thành công: thêm mới ${addedUsers} tài khoản (giữ nguyên ${updatedUsers} tài khoản đã có).`);
-      } catch (_err) {
-        setAdminAlert("Không thể đọc file JSON. Hãy kiểm tra lại định dạng file.");
+  async function handleAdminExportAll() {
+    try {
+      const res = await callRpc("rpc_admin_export_all", { p_token: state.sessionToken });
+      if (res && res.error === "UNAUTHORIZED") {
+        handleUnauthorized();
+        return;
       }
-    };
-    reader.readAsText(file, "utf-8");
+      if (!res || !res.ok) {
+        setAdminAlert((res && res.error) || "Không thể xuất sao lưu.");
+        return;
+      }
+      const payload = {
+        app: "trac-nghiem-attt-admin",
+        version: 2,
+        exportedAt: new Date().toISOString(),
+        accounts: res.accounts || {},
+        history: res.history || {},
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const d = new Date();
+      const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `quan-ly-attt-backup-${stamp}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setAdminAlert(`Đã xuất sao lưu ${Object.keys(payload.accounts).length} tài khoản và toàn bộ lịch sử từ Supabase.`);
+    } catch (err) {
+      setAdminAlert(`Lỗi xuất sao lưu: ${err.message}`);
+    }
   }
 
   /* ==================== KEYBOARD SHORTCUTS ==================== */
@@ -2158,7 +2224,7 @@
       }
     });
 
-    $("nav-history").addEventListener("click", () => {
+    $("nav-history").addEventListener("click", async () => {
       if (!state.currentUser) return;
       if (!$("view-quiz").classList.contains("hidden") && state.session && !state.session.finished) {
         const ok = window.confirm("Rời bài làm hiện tại để xem lịch sử? Tiến trình bài đang làm sẽ bị hủy.");
@@ -2167,11 +2233,12 @@
         state.session = null;
       }
       setHistAlert("");
+      await refreshMyAttempts();
       renderHistoryView();
       switchView("history");
     });
 
-    $("nav-admin").addEventListener("click", () => {
+    $("nav-admin").addEventListener("click", async () => {
       if (!state.currentUser || !isCurrentUserAdmin()) return;
       if (!$("view-quiz").classList.contains("hidden") && state.session && !state.session.finished) {
         const ok = window.confirm("Rời bài làm hiện tại để mở Quản lý mọi người? Tiến trình bài đang làm sẽ bị hủy.");
@@ -2180,6 +2247,7 @@
         state.session = null;
       }
       setAdminAlert("");
+      await refreshAdminUsers();
       renderAdminView();
       switchView("admin");
     });
@@ -2190,8 +2258,9 @@
     $("form-login").addEventListener("submit", handleLogin);
 
     // Setup
-    $("btn-setup-history").addEventListener("click", () => {
+    $("btn-setup-history").addEventListener("click", async () => {
       setHistAlert("");
+      await refreshMyAttempts();
       renderHistoryView();
       switchView("history");
     });
@@ -2250,8 +2319,9 @@
       renderSetupView();
       switchView("setup");
     });
-    $("btn-res-history").addEventListener("click", () => {
+    $("btn-res-history").addEventListener("click", async () => {
       setHistAlert("");
+      await refreshMyAttempts();
       renderHistoryView();
       switchView("history");
     });
@@ -2280,7 +2350,6 @@
     // Admin
     $("btn-admin-add").addEventListener("click", () => openUserFormModal("add", null));
     $("btn-admin-export").addEventListener("click", handleAdminExportAll);
-    $("admin-import-input").addEventListener("change", handleAdminImportAll);
     $("admin-search").addEventListener("input", renderAdminView);
 
     $("form-user-manage").addEventListener("submit", handleUserFormSubmit);
@@ -2307,21 +2376,26 @@
     document.addEventListener("keydown", handleKeyDown);
   }
 
-  function init() {
+  async function init() {
     initTheme();
-    const accounts = ensureDefaultAdmin();
     bindEvents();
 
-    let savedUser = null;
-    try {
-      savedUser = localStorage.getItem(STORAGE_KEYS.SESSION);
-    } catch (_err) {
-      savedUser = null;
+    const savedToken = loadSessionToken();
+    if (!savedToken) {
+      switchView("auth");
+      return;
     }
 
-    if (savedUser && accounts[savedUser]) {
-      enterAccount(savedUser);
-    } else {
+    state.sessionToken = savedToken;
+    try {
+      const res = await callRpc("rpc_get_me", { p_token: savedToken });
+      if (res && res.ok && res.user) {
+        await enterAccount(res.user);
+      } else {
+        saveSessionToken(null);
+        switchView("auth");
+      }
+    } catch (_err) {
       switchView("auth");
     }
   }

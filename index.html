@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261221c">
+  <link rel="stylesheet" href="styles.css?v=20261221d">
 </head>
 <body>
   <!-- TOP HEADER -->
@@ -363,10 +363,6 @@
           <button type="button" class="btn btn-outline btn-sm" id="btn-admin-export">
             ↓ Xuất tất cả (.json)
           </button>
-          <label class="btn btn-outline btn-sm file-btn" for="admin-import-input">
-            ↑ Nhập dữ liệu (.json)
-          </label>
-          <input type="file" id="admin-import-input" accept="application/json,.json" class="sr-only">
         </div>
       </div>
 
@@ -423,7 +419,7 @@
             <input type="text" id="uf-display" placeholder="vd: Nguyễn Văn A">
           </div>
           <div class="field">
-            <label for="uf-password" id="uf-password-label">Mật khẩu <span class="label-hint">(tối thiểu 4 ký tự)</span></label>
+            <label for="uf-password" id="uf-password-label">Mật khẩu <span class="label-hint">(tối thiểu 3 ký tự)</span></label>
             <input type="password" id="uf-password" placeholder="Nhập mật khẩu" autocomplete="new-password">
           </div>
           <div class="field">
@@ -518,11 +514,11 @@
     <div class="footer-inner">
       <span>Ngân hàng 273 câu trắc nghiệm An toàn thông tin</span>
       <span class="footer-sep">·</span>
-      <span>Dữ liệu tài khoản &amp; lịch sử lưu cục bộ trên trình duyệt (hỗ trợ xuất/nhập JSON)</span>
+      <span>Dữ liệu tài khoản &amp; lịch sử đồng bộ trực tiếp trên cơ sở dữ liệu Supabase</span>
     </div>
   </footer>
 
-  <script src="questions.js?v=20261221c"></script>
-  <script src="app.js?v=20261221c"></script>
+  <script src="questions.js?v=20261221d"></script>
+  <script src="app.js?v=20261221d"></script>
 </body>
 </html>
