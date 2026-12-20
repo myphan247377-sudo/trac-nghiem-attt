@@ -16,6 +16,10 @@
   const DISPLAY_LETTERS = ["A", "B", "C", "D"];
   const ORIG_LETTERS = ["A", "B", "C", "D"];
 
+  const DEFAULT_ADMIN_USERNAME = "my";
+  const DEFAULT_ADMIN_SALT = "attt_admin_my_salt_2026";
+  const USERNAME_RE = /^[a-z0-9_-]{2,24}$/;
+
   /* ==================== PURE-JS SHA-256 (works on file://) ==================== */
 
   function rightRotate(value, amount) {
@@ -343,6 +347,133 @@
     return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
   }
 
+  function formatDate(ts) {
+    if (!ts) return "—";
+    const d = new Date(ts);
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
+  }
+
+  /* ==================== ACCOUNT & ADMIN HELPERS (PURE) ==================== */
+
+  const DEFAULT_ADMIN_HASH = hashPassword("123321", DEFAULT_ADMIN_SALT);
+
+  function validateUsername(raw) {
+    return USERNAME_RE.test(String(raw || ""));
+  }
+
+  function ensureDefaultAdminMap(accountsMap) {
+    const accounts = accountsMap && typeof accountsMap === "object" ? accountsMap : {};
+    let changed = false;
+
+    if (!accounts[DEFAULT_ADMIN_USERNAME]) {
+      accounts[DEFAULT_ADMIN_USERNAME] = {
+        username: DEFAULT_ADMIN_USERNAME,
+        displayName: "Admin",
+        role: "admin",
+        salt: DEFAULT_ADMIN_SALT,
+        passwordHash: DEFAULT_ADMIN_HASH,
+        createdAt: Date.now(),
+      };
+      changed = true;
+    } else if (accounts[DEFAULT_ADMIN_USERNAME].role !== "admin") {
+      accounts[DEFAULT_ADMIN_USERNAME].role = "admin";
+      changed = true;
+    }
+
+    Object.keys(accounts).forEach((key) => {
+      const acc = accounts[key];
+      if (acc && !acc.role) {
+        acc.role = key === DEFAULT_ADMIN_USERNAME ? "admin" : "user";
+        changed = true;
+      }
+    });
+
+    return { accounts, changed };
+  }
+
+  function createAccountRecord(accountsMap, payload) {
+    const username = String((payload && payload.username) || "").trim().toLowerCase();
+    const displayName = String((payload && payload.displayName) || "").trim();
+    const password = String((payload && payload.password) || "");
+    const role = payload && payload.role === "admin" ? "admin" : "user";
+
+    if (!validateUsername(username)) {
+      return {
+        ok: false,
+        error: "Tên đăng nhập phải dài 2–24 ký tự, chỉ gồm chữ thường không dấu, số, dấu _ hoặc -.",
+      };
+    }
+    if (password.length < 4) {
+      return { ok: false, error: "Mật khẩu cần tối thiểu 4 ký tự." };
+    }
+    if (accountsMap[username]) {
+      return { ok: false, error: `Tài khoản "@${username}" đã tồn tại.` };
+    }
+
+    const salt = randomHex(12);
+    const account = {
+      username,
+      displayName: displayName || username,
+      role,
+      salt,
+      passwordHash: hashPassword(password, salt),
+      createdAt: Date.now(),
+    };
+    accountsMap[username] = account;
+    return { ok: true, error: "", account };
+  }
+
+  function updateAccountRecord(accountsMap, targetUsername, payload, actingUsername) {
+    const key = String(targetUsername || "").trim().toLowerCase();
+    const acc = accountsMap[key];
+    if (!acc) {
+      return { ok: false, error: "Không tìm thấy tài khoản cần sửa." };
+    }
+
+    const displayName = String((payload && payload.displayName) || "").trim();
+    const password = String((payload && payload.password) || "");
+    const role = payload && payload.role === "admin" ? "admin" : "user";
+
+    if (password && password.length < 4) {
+      return { ok: false, error: "Mật khẩu mới cần tối thiểu 4 ký tự." };
+    }
+    if (key === DEFAULT_ADMIN_USERNAME && role !== "admin") {
+      return { ok: false, error: `Không thể gỡ quyền Admin của tài khoản gốc "@${DEFAULT_ADMIN_USERNAME}".` };
+    }
+    if (key === actingUsername && role !== "admin") {
+      return { ok: false, error: "Không thể tự gỡ quyền Admin của tài khoản đang đăng nhập." };
+    }
+
+    acc.displayName = displayName || acc.username;
+    acc.role = role;
+    if (password) {
+      const salt = randomHex(12);
+      acc.salt = salt;
+      acc.passwordHash = hashPassword(password, salt);
+    }
+    return { ok: true, error: "", account: acc };
+  }
+
+  function deleteAccountRecord(accountsMap, historyMap, targetUsername, actingUsername) {
+    const key = String(targetUsername || "").trim().toLowerCase();
+    if (!accountsMap[key]) {
+      return { ok: false, error: "Không tìm thấy tài khoản cần xóa." };
+    }
+    if (key === DEFAULT_ADMIN_USERNAME) {
+      return { ok: false, error: `Không thể xóa tài khoản Admin gốc "@${DEFAULT_ADMIN_USERNAME}".` };
+    }
+    if (key === actingUsername) {
+      return { ok: false, error: "Không thể xóa chính tài khoản đang đăng nhập." };
+    }
+
+    delete accountsMap[key];
+    if (historyMap && Object.prototype.hasOwnProperty.call(historyMap, key)) {
+      delete historyMap[key];
+    }
+    return { ok: true, error: "" };
+  }
+
   /* ==================== EXPORT PURE HELPERS FOR NODE TESTS ==================== */
 
   const exportedHelpers = {
@@ -355,6 +486,11 @@
     reconstructReviewItem,
     collectWrongQuestionIds,
     formatDuration,
+    validateUsername,
+    ensureDefaultAdminMap,
+    createAccountRecord,
+    updateAccountRecord,
+    deleteAccountRecord,
   };
 
   if (typeof module !== "undefined" && module.exports) {
@@ -430,6 +566,20 @@
     return writeJSON(STORAGE_KEYS.ACCOUNTS, accounts);
   }
 
+  function ensureDefaultAdmin() {
+    const res = ensureDefaultAdminMap(getAccounts());
+    if (res.changed) {
+      saveAccounts(res.accounts);
+    }
+    return res.accounts;
+  }
+
+  function isCurrentUserAdmin() {
+    if (!state.currentUser) return false;
+    const acc = getAccounts()[state.currentUser];
+    return Boolean(acc && acc.role === "admin");
+  }
+
   function getAllHistory() {
     return readJSON(STORAGE_KEYS.HISTORY, {});
   }
@@ -491,26 +641,38 @@
 
   /* ==================== VIEW SWITCHING ==================== */
 
-  const VIEWS = ["auth", "setup", "quiz", "result", "history"];
+  const VIEWS = ["auth", "setup", "quiz", "result", "history", "admin"];
 
   function switchView(viewName) {
+    let target = viewName;
+    if (target === "admin" && !isCurrentUserAdmin()) {
+      target = state.currentUser ? "setup" : "auth";
+    }
+
     VIEWS.forEach((name) => {
       const node = $(`view-${name}`);
-      if (name === viewName) {
+      if (name === target) {
         showEl(node);
       } else {
         hideEl(node);
       }
     });
 
-    if (viewName !== "quiz") {
+    if (target !== "quiz") {
       stopTimer();
     }
 
-    const isAuthed = Boolean(state.currentUser) && viewName !== "auth";
+    const isAuthed = Boolean(state.currentUser) && target !== "auth";
+    const footer = $("site-footer");
     if (isAuthed) {
       showEl($("header-nav"));
       showEl($("user-chip"));
+      if (footer) showEl(footer);
+      if (isCurrentUserAdmin()) {
+        showEl($("nav-admin"));
+      } else {
+        hideEl($("nav-admin"));
+      }
       const accounts = getAccounts();
       const acc = accounts[state.currentUser];
       $("header-username").textContent = `@${acc ? acc.username : state.currentUser}`;
@@ -518,10 +680,13 @@
     } else {
       hideEl($("header-nav"));
       hideEl($("user-chip"));
+      hideEl($("nav-admin"));
+      if (footer) hideEl(footer);
     }
 
-    $("nav-setup").classList.toggle("active", viewName === "setup" || viewName === "quiz" || viewName === "result");
-    $("nav-history").classList.toggle("active", viewName === "history");
+    $("nav-setup").classList.toggle("active", target === "setup" || target === "quiz" || target === "result");
+    $("nav-history").classList.toggle("active", target === "history");
+    $("nav-admin").classList.toggle("active", target === "admin");
 
     window.scrollTo({ top: 0, behavior: "instant" });
   }
@@ -531,7 +696,7 @@
     $("nav-history-count").textContent = String(count);
   }
 
-  /* ==================== AUTH FLOW ==================== */
+  /* ==================== AUTH FLOW (LOGIN ONLY) ==================== */
 
   function setAuthAlert(message) {
     const alert = $("auth-alert");
@@ -542,50 +707,6 @@
     }
     alert.textContent = message;
     showEl(alert);
-  }
-
-  function switchAuthTab(tab) {
-    const isLogin = tab === "login";
-    $("tab-login").classList.toggle("active", isLogin);
-    $("tab-login").setAttribute("aria-selected", String(isLogin));
-    $("tab-register").classList.toggle("active", !isLogin);
-    $("tab-register").setAttribute("aria-selected", String(!isLogin));
-    if (isLogin) {
-      showEl($("form-login"));
-      hideEl($("form-register"));
-    } else {
-      hideEl($("form-login"));
-      showEl($("form-register"));
-    }
-    setAuthAlert("");
-  }
-
-  function renderSavedAccounts() {
-    const accounts = getAccounts();
-    const keys = Object.keys(accounts).sort();
-    const wrap = $("saved-accounts-wrap");
-    const list = $("saved-accounts-list");
-    clearEl(list);
-
-    if (keys.length === 0) {
-      hideEl(wrap);
-      return;
-    }
-
-    keys.forEach((key) => {
-      const acc = accounts[key];
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "account-pill";
-      btn.textContent = `@${acc.username}`;
-      btn.addEventListener("click", () => {
-        switchAuthTab("login");
-        $("login-username").value = acc.username;
-        $("login-password").focus();
-      });
-      list.appendChild(btn);
-    });
-    showEl(wrap);
   }
 
   function enterAccount(username) {
@@ -609,10 +730,10 @@
       return;
     }
 
-    const accounts = getAccounts();
+    const accounts = ensureDefaultAdmin();
     const acc = accounts[rawUser];
     if (!acc) {
-      setAuthAlert("Tài khoản này chưa tồn tại trên trình duyệt. Hãy chuyển sang mục Đăng ký.");
+      setAuthAlert("Tài khoản không tồn tại. Vui lòng liên hệ quản trị viên để được cấp tài khoản.");
       return;
     }
 
@@ -624,50 +745,6 @@
 
     setAuthAlert("");
     $("login-password").value = "";
-    enterAccount(rawUser);
-  }
-
-  function handleRegister(e) {
-    e.preventDefault();
-    const rawUser = $("reg-username").value.trim().toLowerCase();
-    const displayName = $("reg-display").value.trim();
-    const password = $("reg-password").value;
-    const confirm = $("reg-confirm").value;
-
-    if (!/^[a-z0-9_-]{3,24}$/.test(rawUser)) {
-      setAuthAlert("Tên đăng nhập phải dài 3–24 ký tự, chỉ gồm chữ thường không dấu, số, dấu _ hoặc -.");
-      return;
-    }
-    if (password.length < 4) {
-      setAuthAlert("Mật khẩu cần tối thiểu 4 ký tự.");
-      return;
-    }
-    if (password !== confirm) {
-      setAuthAlert("Mật khẩu xác nhận không khớp.");
-      return;
-    }
-
-    const accounts = getAccounts();
-    if (accounts[rawUser]) {
-      setAuthAlert("Tên đăng nhập này đã được tạo. Vui lòng chọn tên khác hoặc đăng nhập.");
-      return;
-    }
-
-    const salt = randomHex(12);
-    accounts[rawUser] = {
-      username: rawUser,
-      displayName: displayName || rawUser,
-      salt,
-      passwordHash: hashPassword(password, salt),
-      createdAt: Date.now(),
-    };
-    saveAccounts(accounts);
-
-    $("reg-username").value = "";
-    $("reg-display").value = "";
-    $("reg-password").value = "";
-    $("reg-confirm").value = "";
-    setAuthAlert("");
     enterAccount(rawUser);
   }
 
@@ -685,8 +762,7 @@
     } catch (_err) {
       // ignore
     }
-    renderSavedAccounts();
-    switchAuthTab("login");
+    setAuthAlert("");
     switchView("auth");
   }
 
@@ -1558,13 +1634,437 @@
     renderHistoryView();
   }
 
+  /* ==================== ADMIN VIEW ==================== */
+
+  function setAdminAlert(msg) {
+    const alert = $("admin-alert");
+    if (!msg) {
+      hideEl(alert);
+      alert.textContent = "";
+      return;
+    }
+    alert.textContent = msg;
+    showEl(alert);
+  }
+
+  function setUserFormAlert(msg) {
+    const alert = $("user-form-alert");
+    if (!msg) {
+      hideEl(alert);
+      alert.textContent = "";
+      return;
+    }
+    alert.textContent = msg;
+    showEl(alert);
+  }
+
+  function renderAdminView() {
+    const accounts = ensureDefaultAdmin();
+    const allHistory = getAllHistory();
+    const query = ($("admin-search").value || "").trim().toLowerCase();
+
+    const allList = Object.values(accounts).sort((a, b) => {
+      if (a.username === DEFAULT_ADMIN_USERNAME) return -1;
+      if (b.username === DEFAULT_ADMIN_USERNAME) return 1;
+      if (a.role !== b.role) return a.role === "admin" ? -1 : 1;
+      return a.username.localeCompare(b.username);
+    });
+
+    $("admin-total-badge").textContent = `${allList.length} tài khoản`;
+
+    const filtered = allList.filter((acc) => {
+      if (!query) return true;
+      return (
+        acc.username.toLowerCase().includes(query) ||
+        String(acc.displayName || "").toLowerCase().includes(query)
+      );
+    });
+
+    const tbody = $("admin-users-tbody");
+    clearEl(tbody);
+
+    if (filtered.length === 0) {
+      hideEl($("admin-table-wrap"));
+      showEl($("admin-empty"));
+      return;
+    }
+
+    showEl($("admin-table-wrap"));
+    hideEl($("admin-empty"));
+
+    filtered.forEach((acc) => {
+      const attempts = Array.isArray(allHistory[acc.username]) ? allHistory[acc.username] : [];
+      const stats = computeAccountStats(attempts);
+      const isRootAdmin = acc.username === DEFAULT_ADMIN_USERNAME;
+      const isSelf = acc.username === state.currentUser;
+
+      const tr = document.createElement("tr");
+
+      const tdUser = document.createElement("td");
+      tdUser.className = "hist-mono";
+      tdUser.textContent = `@${acc.username}`;
+
+      const tdName = document.createElement("td");
+      tdName.style.fontWeight = "600";
+      tdName.textContent = acc.displayName || acc.username;
+
+      const tdRole = document.createElement("td");
+      const roleBadge = document.createElement("span");
+      roleBadge.className = `role-badge ${acc.role === "admin" ? "role-admin" : "role-user"}`;
+      roleBadge.textContent = acc.role === "admin" ? "ADMIN" : "THÀNH VIÊN";
+      tdRole.appendChild(roleBadge);
+
+      const tdDate = document.createElement("td");
+      tdDate.className = "hist-mono";
+      tdDate.textContent = formatDate(acc.createdAt);
+
+      const tdStats = document.createElement("td");
+      tdStats.className = "hist-mono";
+      tdStats.textContent =
+        stats.totalAttempts > 0
+          ? `${stats.totalAttempts} lượt · TB ${stats.avgPercent}%`
+          : "Chưa làm bài";
+
+      const tdAct = document.createElement("td");
+      tdAct.className = "col-actions";
+      const actWrap = document.createElement("div");
+      actWrap.className = "row-actions";
+
+      const btnView = document.createElement("button");
+      btnView.type = "button";
+      btnView.className = "btn btn-outline btn-sm";
+      btnView.textContent = "Xem";
+      btnView.addEventListener("click", () => openUserInfoModal(acc.username));
+
+      const btnEdit = document.createElement("button");
+      btnEdit.type = "button";
+      btnEdit.className = "btn btn-outline btn-sm";
+      btnEdit.textContent = "Sửa";
+      btnEdit.addEventListener("click", () => openUserFormModal("edit", acc));
+
+      const btnDel = document.createElement("button");
+      btnDel.type = "button";
+      btnDel.className = "btn btn-ghost btn-sm";
+      btnDel.textContent = "Xóa";
+      btnDel.disabled = isRootAdmin || isSelf;
+      if (isRootAdmin || isSelf) {
+        btnDel.title = isRootAdmin
+          ? "Không thể xóa tài khoản Admin gốc"
+          : "Không thể tự xóa tài khoản đang đăng nhập";
+      }
+      btnDel.addEventListener("click", () => handleAdminDeleteUser(acc.username));
+
+      actWrap.appendChild(btnView);
+      actWrap.appendChild(btnEdit);
+      actWrap.appendChild(btnDel);
+      tdAct.appendChild(actWrap);
+
+      tr.appendChild(tdUser);
+      tr.appendChild(tdName);
+      tr.appendChild(tdRole);
+      tr.appendChild(tdDate);
+      tr.appendChild(tdStats);
+      tr.appendChild(tdAct);
+      tbody.appendChild(tr);
+    });
+  }
+
+  function openUserFormModal(mode, account) {
+    setUserFormAlert("");
+    const isEdit = mode === "edit" && account;
+    $("uf-mode").value = isEdit ? "edit" : "add";
+    $("modal-user-form-title").textContent = isEdit
+      ? `Chỉnh sửa @${account.username}`
+      : "Thêm tài khoản mới";
+    $("uf-username").value = isEdit ? account.username : "";
+    $("uf-username").disabled = Boolean(isEdit);
+    $("uf-display").value = isEdit ? (account.displayName || account.username) : "";
+    $("uf-password").value = "";
+    $("uf-password-label").textContent = isEdit
+      ? "Mật khẩu mới (để trống nếu giữ nguyên)"
+      : "Mật khẩu (tối thiểu 4 ký tự)";
+    $("uf-role").value = isEdit && account.role === "admin" ? "admin" : "user";
+    const lockRole =
+      Boolean(isEdit) &&
+      (account.username === DEFAULT_ADMIN_USERNAME || account.username === state.currentUser);
+    $("uf-role").disabled = lockRole;
+    $("btn-uf-submit").textContent = isEdit ? "Cập nhật" : "Thêm tài khoản";
+    showEl($("modal-user-form"));
+    if (isEdit) {
+      $("uf-display").focus();
+    } else {
+      $("uf-username").focus();
+    }
+  }
+
+  function closeUserFormModal() {
+    hideEl($("modal-user-form"));
+    setUserFormAlert("");
+  }
+
+  function handleUserFormSubmit(e) {
+    e.preventDefault();
+    const mode = $("uf-mode").value;
+    const username = $("uf-username").value.trim().toLowerCase();
+    const displayName = $("uf-display").value.trim();
+    const password = $("uf-password").value;
+    const role = $("uf-role").value;
+
+    const accounts = ensureDefaultAdmin();
+    let res;
+    if (mode === "edit") {
+      res = updateAccountRecord(
+        accounts,
+        username,
+        { displayName, password, role },
+        state.currentUser
+      );
+    } else {
+      res = createAccountRecord(accounts, { username, displayName, password, role });
+    }
+
+    if (!res.ok) {
+      setUserFormAlert(res.error);
+      return;
+    }
+
+    saveAccounts(accounts);
+    closeUserFormModal();
+    setAdminAlert(
+      mode === "edit"
+        ? `Đã cập nhật tài khoản "@${res.account.username}".`
+        : `Đã thêm tài khoản mới "@${res.account.username}".`
+    );
+    renderAdminView();
+  }
+
+  function handleAdminDeleteUser(username) {
+    const accounts = ensureDefaultAdmin();
+    const historyMap = getAllHistory();
+    if (!window.confirm(`Xóa tài khoản "@${username}" cùng toàn bộ lịch sử làm bài của họ?`)) {
+      return;
+    }
+    const res = deleteAccountRecord(accounts, historyMap, username, state.currentUser);
+    if (!res.ok) {
+      setAdminAlert(res.error);
+      return;
+    }
+    saveAccounts(accounts);
+    saveAllHistory(historyMap);
+    setAdminAlert(`Đã xóa tài khoản "@${username}".`);
+    renderAdminView();
+  }
+
+  function openUserInfoModal(username) {
+    const acc = getAccounts()[username];
+    if (!acc) return;
+    const attempts = getUserHistory(username);
+    const stats = computeAccountStats(attempts);
+
+    $("modal-user-info-meta").textContent =
+      acc.role === "admin" ? "THÔNG TIN QUẢN TRỊ VIÊN" : "THÔNG TIN THÀNH VIÊN";
+    $("modal-user-info-title").textContent = `@${acc.username}`;
+
+    const profileEl = $("user-info-profile");
+    clearEl(profileEl);
+    const fields = [
+      { label: "Tên đăng nhập", value: `@${acc.username}` },
+      { label: "Tên hiển thị", value: acc.displayName || acc.username },
+      { label: "Vai trò", value: acc.role === "admin" ? "Quản trị viên (Admin)" : "Thành viên" },
+      { label: "Ngày tạo", value: formatDateTime(acc.createdAt || Date.now()) },
+    ];
+    fields.forEach((f) => {
+      const box = document.createElement("div");
+      box.className = "user-info-item";
+      const lbl = document.createElement("span");
+      lbl.className = "user-info-label";
+      lbl.textContent = f.label;
+      const val = document.createElement("span");
+      val.className = "user-info-value";
+      val.textContent = f.value;
+      box.appendChild(lbl);
+      box.appendChild(val);
+      profileEl.appendChild(box);
+    });
+
+    $("ui-kpi-attempts").textContent = String(stats.totalAttempts);
+    $("ui-kpi-avg").textContent = stats.avgPercent !== null ? `${stats.avgPercent}%` : "—";
+    $("ui-kpi-best").textContent = stats.bestLabel !== null ? stats.bestLabel : "—";
+    $("ui-kpi-answered").textContent = String(stats.totalAnswered);
+
+    const tbody = $("ui-history-tbody");
+    clearEl(tbody);
+
+    if (attempts.length === 0) {
+      hideEl($("ui-history-wrap"));
+      showEl($("ui-history-empty"));
+    } else {
+      showEl($("ui-history-wrap"));
+      hideEl($("ui-history-empty"));
+      attempts.forEach((att) => {
+        const tr = document.createElement("tr");
+
+        const tdTime = document.createElement("td");
+        tdTime.className = "hist-mono";
+        tdTime.textContent = formatDateTime(att.timestamp);
+
+        const tdScope = document.createElement("td");
+        const scopeTitle = document.createElement("div");
+        scopeTitle.className = "hist-scope-title";
+        scopeTitle.textContent = att.scopeLabel || "Bài trắc nghiệm";
+        const modeBadge = document.createElement("span");
+        modeBadge.className = "hist-mode-badge";
+        modeBadge.textContent = att.mode === "practice" ? "LUYỆN TẬP" : "THI THỬ";
+        tdScope.appendChild(scopeTitle);
+        tdScope.appendChild(modeBadge);
+
+        const tdScore = document.createElement("td");
+        tdScore.className = "hist-score";
+        tdScore.textContent = `${att.correct} / ${att.total}`;
+
+        const tdPct = document.createElement("td");
+        tdPct.className = "hist-mono";
+        tdPct.textContent = `${att.percent}%`;
+
+        const tdDur = document.createElement("td");
+        tdDur.className = "hist-mono";
+        tdDur.textContent = formatDuration(att.durationSec);
+
+        const tdView = document.createElement("td");
+        tdView.className = "col-actions";
+        const btnView = document.createElement("button");
+        btnView.type = "button";
+        btnView.className = "btn btn-outline btn-sm";
+        btnView.textContent = "Chi tiết";
+        btnView.addEventListener("click", () => openHistoryModal(att));
+        tdView.appendChild(btnView);
+
+        tr.appendChild(tdTime);
+        tr.appendChild(tdScope);
+        tr.appendChild(tdScore);
+        tr.appendChild(tdPct);
+        tr.appendChild(tdDur);
+        tr.appendChild(tdView);
+        tbody.appendChild(tr);
+      });
+    }
+
+    showEl($("modal-user-info"));
+  }
+
+  function closeUserInfoModal() {
+    hideEl($("modal-user-info"));
+    clearEl($("user-info-profile"));
+    clearEl($("ui-history-tbody"));
+  }
+
+  function handleAdminExportAll() {
+    const accounts = ensureDefaultAdmin();
+    const history = getAllHistory();
+    const payload = {
+      app: "trac-nghiem-attt-admin",
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      accounts,
+      history,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const d = new Date();
+    const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `quan-ly-attt-backup-${stamp}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    setAdminAlert(`Đã xuất sao lưu ${Object.keys(accounts).length} tài khoản và toàn bộ lịch sử.`);
+  }
+
+  function handleAdminImportAll(e) {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const data = JSON.parse(String(reader.result || ""));
+        if (!data || typeof data !== "object" || !data.accounts || typeof data.accounts !== "object") {
+          setAdminAlert("File sao lưu không hợp lệ (thiếu dữ liệu tài khoản).");
+          return;
+        }
+
+        const accounts = ensureDefaultAdmin();
+        let addedUsers = 0;
+        let updatedUsers = 0;
+
+        Object.keys(data.accounts).forEach((rawKey) => {
+          const key = rawKey.toLowerCase();
+          const inc = data.accounts[rawKey];
+          if (!inc || typeof inc !== "object" || !inc.salt || !inc.passwordHash) return;
+          if (!accounts[key]) {
+            accounts[key] = {
+              username: key,
+              displayName: inc.displayName || key,
+              role: key === DEFAULT_ADMIN_USERNAME ? "admin" : (inc.role === "admin" ? "admin" : "user"),
+              salt: inc.salt,
+              passwordHash: inc.passwordHash,
+              createdAt: inc.createdAt || Date.now(),
+            };
+            addedUsers += 1;
+          } else {
+            updatedUsers += 1;
+          }
+        });
+        saveAccounts(accounts);
+
+        if (data.history && typeof data.history === "object") {
+          const historyMap = getAllHistory();
+          Object.keys(data.history).forEach((rawUser) => {
+            const user = rawUser.toLowerCase();
+            const incomingList = Array.isArray(data.history[rawUser]) ? data.history[rawUser] : [];
+            const existingList = Array.isArray(historyMap[user]) ? historyMap[user] : [];
+            const seenIds = new Set(existingList.map((x) => x.id));
+            incomingList.forEach((att) => {
+              if (att && typeof att.id === "string" && Array.isArray(att.items) && !seenIds.has(att.id)) {
+                existingList.push(att);
+                seenIds.add(att.id);
+              }
+            });
+            existingList.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+            historyMap[user] = existingList;
+          });
+          saveAllHistory(historyMap);
+        }
+
+        renderAdminView();
+        setAdminAlert(`Nhập sao lưu thành công: thêm mới ${addedUsers} tài khoản (giữ nguyên ${updatedUsers} tài khoản đã có).`);
+      } catch (_err) {
+        setAdminAlert("Không thể đọc file JSON. Hãy kiểm tra lại định dạng file.");
+      }
+    };
+    reader.readAsText(file, "utf-8");
+  }
+
   /* ==================== KEYBOARD SHORTCUTS ==================== */
 
   function handleKeyDown(e) {
-    // Escape closes detail modal
-    if (e.key === "Escape" && !$("modal-detail").classList.contains("hidden")) {
-      closeHistoryModal();
-      return;
+    // Escape closes topmost open modal
+    if (e.key === "Escape") {
+      if (!$("modal-detail").classList.contains("hidden")) {
+        closeHistoryModal();
+        return;
+      }
+      if (!$("modal-user-info").classList.contains("hidden")) {
+        closeUserInfoModal();
+        return;
+      }
+      if (!$("modal-user-form").classList.contains("hidden")) {
+        closeUserFormModal();
+        return;
+      }
     }
 
     // Quiz shortcuts only when quiz view is visible
@@ -1667,13 +2167,23 @@
       switchView("history");
     });
 
+    $("nav-admin").addEventListener("click", () => {
+      if (!state.currentUser || !isCurrentUserAdmin()) return;
+      if (!$("view-quiz").classList.contains("hidden") && state.session && !state.session.finished) {
+        const ok = window.confirm("Rời bài làm hiện tại để mở Quản lý mọi người? Tiến trình bài đang làm sẽ bị hủy.");
+        if (!ok) return;
+        stopTimer();
+        state.session = null;
+      }
+      setAdminAlert("");
+      renderAdminView();
+      switchView("admin");
+    });
+
     $("btn-logout").addEventListener("click", handleLogout);
 
-    // Auth
-    $("tab-login").addEventListener("click", () => switchAuthTab("login"));
-    $("tab-register").addEventListener("click", () => switchAuthTab("register"));
+    // Auth (login only)
     $("form-login").addEventListener("submit", handleLogin);
-    $("form-register").addEventListener("submit", handleRegister);
 
     // Setup
     $("btn-setup-history").addEventListener("click", () => {
@@ -1763,6 +2273,24 @@
       switchView("setup");
     });
 
+    // Admin
+    $("btn-admin-add").addEventListener("click", () => openUserFormModal("add", null));
+    $("btn-admin-export").addEventListener("click", handleAdminExportAll);
+    $("admin-import-input").addEventListener("change", handleAdminImportAll);
+    $("admin-search").addEventListener("input", renderAdminView);
+
+    $("form-user-manage").addEventListener("submit", handleUserFormSubmit);
+    $("btn-uf-close").addEventListener("click", closeUserFormModal);
+    $("btn-uf-cancel").addEventListener("click", closeUserFormModal);
+    $("modal-user-form").addEventListener("click", (e) => {
+      if (e.target === $("modal-user-form")) closeUserFormModal();
+    });
+
+    $("btn-ui-close").addEventListener("click", closeUserInfoModal);
+    $("modal-user-info").addEventListener("click", (e) => {
+      if (e.target === $("modal-user-info")) closeUserInfoModal();
+    });
+
     // Modal
     $("btn-modal-close").addEventListener("click", closeHistoryModal);
     $("modal-detail").addEventListener("click", (e) => {
@@ -1777,8 +2305,8 @@
 
   function init() {
     initTheme();
+    const accounts = ensureDefaultAdmin();
     bindEvents();
-    renderSavedAccounts();
 
     let savedUser = null;
     try {
@@ -1787,7 +2315,6 @@
       savedUser = null;
     }
 
-    const accounts = getAccounts();
     if (savedUser && accounts[savedUser]) {
       enterAccount(savedUser);
     } else {

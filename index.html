@@ -26,6 +26,9 @@
         <button type="button" class="nav-btn" data-nav="history" id="nav-history">
           Lịch sử <span class="badge-count" id="nav-history-count">0</span>
         </button>
+        <button type="button" class="nav-btn hidden" data-nav="admin" id="nav-admin">
+          Quản lý mọi người
+        </button>
       </nav>
 
       <div class="header-actions">
@@ -43,40 +46,17 @@
   <main class="page-main">
     <!-- ==================== VIEW 1: AUTH ==================== -->
     <section id="view-auth" class="view">
-      <div class="auth-layout">
-        <div class="auth-intro">
-          <div class="eyebrow">NGÂN HÀNG CÂU HỎI / 273 CÂU</div>
-          <h1 class="auth-title">Luyện thi trắc nghiệm An toàn thông tin.</h1>
-          <p class="auth-desc">
-            Giao diện form đen trắng tối giản, tập trung tuyệt đối vào nội dung câu hỏi.
-            Mỗi lượt làm và mỗi lần ấn <strong>Làm lại</strong> đều tự động trộn ngẫu nhiên
-            cả thứ tự câu hỏi lẫn thứ tự đáp án A / B / C / D.
-          </p>
-          <ul class="auth-features">
-            <li><span class="mono-tag">01</span> Hiển thị rõ số câu trả lời đúng / tổng số câu hỏi</li>
-            <li><span class="mono-tag">02</span> Trộn ngẫu nhiên câu hỏi &amp; đáp án mỗi lượt làm lại</li>
-            <li><span class="mono-tag">03</span> Lưu riêng lịch sử làm bài theo từng tài khoản</li>
-            <li><span class="mono-tag">04</span> Hoạt động 24/24 miễn phí, không cần máy chủ backend</li>
-          </ul>
-        </div>
-
+      <div class="auth-center">
+        <h1 class="auth-hero-title">_xphanvanmy , hellooooo  !</h1>
         <div class="card auth-card">
-          <div class="auth-tabs" role="tablist">
-            <button type="button" class="auth-tab active" role="tab" aria-selected="true" id="tab-login">
-              Đăng nhập
-            </button>
-            <button type="button" class="auth-tab" role="tab" aria-selected="false" id="tab-register">
-              Đăng ký
-            </button>
-          </div>
+          <h2 class="auth-card-title">Đăng nhập</h2>
 
           <div class="alert hidden" id="auth-alert" role="alert"></div>
 
-          <!-- Login Form -->
           <form id="form-login" class="auth-form" autocomplete="on" novalidate>
             <div class="field">
               <label for="login-username">Tên đăng nhập</label>
-              <input type="text" id="login-username" name="username" placeholder="vd: sinhvien01" autocomplete="username" required>
+              <input type="text" id="login-username" name="username" placeholder="Nhập tên đăng nhập" autocomplete="username" required>
             </div>
             <div class="field">
               <label for="login-password">Mật khẩu</label>
@@ -86,35 +66,6 @@
               Đăng nhập →
             </button>
           </form>
-
-          <!-- Register Form -->
-          <form id="form-register" class="auth-form hidden" autocomplete="off" novalidate>
-            <div class="field">
-              <label for="reg-username">Tên đăng nhập <span class="label-hint">(a-z, 0-9, _, -, từ 3 ký tự)</span></label>
-              <input type="text" id="reg-username" name="username" placeholder="vd: antt_2026" required>
-            </div>
-            <div class="field">
-              <label for="reg-display">Tên hiển thị <span class="label-hint">(không bắt buộc)</span></label>
-              <input type="text" id="reg-display" name="displayName" placeholder="vd: Nguyễn Văn A">
-            </div>
-            <div class="field">
-              <label for="reg-password">Mật khẩu <span class="label-hint">(tối thiểu 4 ký tự)</span></label>
-              <input type="password" id="reg-password" name="password" placeholder="Tạo mật khẩu" autocomplete="new-password" required>
-            </div>
-            <div class="field">
-              <label for="reg-confirm">Xác nhận mật khẩu</label>
-              <input type="password" id="reg-confirm" name="confirmPassword" placeholder="Nhập lại mật khẩu" autocomplete="new-password" required>
-            </div>
-            <button type="submit" class="btn btn-primary btn-block btn-lg">
-              Tạo tài khoản →
-            </button>
-          </form>
-
-          <!-- Saved accounts quick-pick -->
-          <div class="saved-accounts hidden" id="saved-accounts-wrap">
-            <div class="saved-accounts-title">Tài khoản đã lưu trên máy này</div>
-            <div class="saved-accounts-list" id="saved-accounts-list"></div>
-          </div>
         </div>
       </div>
     </section>
@@ -402,10 +353,161 @@
         </div>
       </div>
     </section>
+    <!-- ==================== VIEW 6: ADMIN ==================== -->
+    <section id="view-admin" class="view hidden">
+      <div class="section-header">
+        <div>
+          <div class="eyebrow">QUẢN TRỊ HỆ THỐNG</div>
+          <div class="admin-title-row">
+            <h1 class="page-title">Quản lý mọi người</h1>
+            <span class="mono-badge" id="admin-total-badge">0 tài khoản</span>
+          </div>
+        </div>
+        <div class="history-tools">
+          <button type="button" class="btn btn-primary btn-sm" id="btn-admin-add">
+            + Thêm tài khoản
+          </button>
+          <button type="button" class="btn btn-outline btn-sm" id="btn-admin-export">
+            ↓ Xuất tất cả (.json)
+          </button>
+          <label class="btn btn-outline btn-sm file-btn" for="admin-import-input">
+            ↑ Nhập dữ liệu (.json)
+          </label>
+          <input type="file" id="admin-import-input" accept="application/json,.json" class="sr-only">
+        </div>
+      </div>
+
+      <div class="alert hidden" id="admin-alert" role="status"></div>
+
+      <div class="admin-toolbar">
+        <input type="text" id="admin-search" placeholder="Tìm theo tên đăng nhập hoặc tên hiển thị...">
+      </div>
+
+      <div class="card history-card">
+        <div class="table-wrap" id="admin-table-wrap">
+          <table class="history-table">
+            <thead>
+              <tr>
+                <th>Tài khoản</th>
+                <th>Tên hiển thị</th>
+                <th>Vai trò</th>
+                <th>Ngày tạo</th>
+                <th>Kết quả học tập</th>
+                <th class="col-actions">Thao tác</th>
+              </tr>
+            </thead>
+            <tbody id="admin-users-tbody"></tbody>
+          </table>
+        </div>
+        <div class="empty-state hidden" id="admin-empty">
+          <div class="empty-title">Không tìm thấy tài khoản phù hợp</div>
+          <p class="empty-desc">Thử từ khóa tìm kiếm khác hoặc bấm "+ Thêm tài khoản" để tạo mới.</p>
+        </div>
+      </div>
+    </section>
   </main>
 
+  <!-- ==================== ADMIN: ADD / EDIT USER MODAL ==================== -->
+  <div class="modal-backdrop hidden" id="modal-user-form" role="dialog" aria-modal="true" aria-labelledby="modal-user-form-title">
+    <div class="modal-panel modal-panel-sm">
+      <div class="modal-header">
+        <div>
+          <div class="eyebrow">QUẢN LÝ TÀI KHOẢN</div>
+          <h2 class="modal-title" id="modal-user-form-title">Thêm tài khoản mới</h2>
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" id="btn-uf-close">Đóng ✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="alert hidden" id="user-form-alert" role="alert"></div>
+        <form id="form-user-manage" class="auth-form" autocomplete="off" novalidate>
+          <input type="hidden" id="uf-mode" value="add">
+          <div class="field">
+            <label for="uf-username">Tên đăng nhập <span class="label-hint">(a-z, 0-9, _, -, từ 2 ký tự)</span></label>
+            <input type="text" id="uf-username" placeholder="vd: hocvien01" required>
+          </div>
+          <div class="field">
+            <label for="uf-display">Tên hiển thị</label>
+            <input type="text" id="uf-display" placeholder="vd: Nguyễn Văn A">
+          </div>
+          <div class="field">
+            <label for="uf-password" id="uf-password-label">Mật khẩu <span class="label-hint">(tối thiểu 4 ký tự)</span></label>
+            <input type="password" id="uf-password" placeholder="Nhập mật khẩu" autocomplete="new-password">
+          </div>
+          <div class="field">
+            <label for="uf-role">Vai trò</label>
+            <select id="uf-role">
+              <option value="user">Thành viên</option>
+              <option value="admin">Quản trị viên (Admin)</option>
+            </select>
+          </div>
+          <div class="modal-form-actions">
+            <button type="button" class="btn btn-outline" id="btn-uf-cancel">Hủy</button>
+            <button type="submit" class="btn btn-primary" id="btn-uf-submit">Lưu tài khoản</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== ADMIN: VIEW USER INFO MODAL ==================== -->
+  <div class="modal-backdrop hidden" id="modal-user-info" role="dialog" aria-modal="true" aria-labelledby="modal-user-info-title">
+    <div class="modal-panel">
+      <div class="modal-header">
+        <div>
+          <div class="eyebrow" id="modal-user-info-meta">THÔNG TIN TÀI KHOẢN</div>
+          <h2 class="modal-title" id="modal-user-info-title">@user</h2>
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" id="btn-ui-close">Đóng ✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="user-info-grid" id="user-info-profile"></div>
+        <div class="kpi-grid kpi-grid-modal">
+          <div class="card kpi-card">
+            <div class="kpi-label">Số lần làm</div>
+            <div class="kpi-value" id="ui-kpi-attempts">0</div>
+          </div>
+          <div class="card kpi-card">
+            <div class="kpi-label">Điểm TB</div>
+            <div class="kpi-value" id="ui-kpi-avg">—</div>
+          </div>
+          <div class="card kpi-card">
+            <div class="kpi-label">Cao nhất</div>
+            <div class="kpi-value" id="ui-kpi-best">—</div>
+          </div>
+          <div class="card kpi-card">
+            <div class="kpi-label">Đã trả lời</div>
+            <div class="kpi-value" id="ui-kpi-answered">0</div>
+          </div>
+        </div>
+        <div class="ui-history-head">
+          <h3 class="card-title">Lịch sử làm bài</h3>
+        </div>
+        <div class="card history-card" id="ui-history-wrap">
+          <div class="table-wrap">
+            <table class="history-table">
+              <thead>
+                <tr>
+                  <th>Thời gian</th>
+                  <th>Phạm vi / Chế độ</th>
+                  <th>Đúng / Tổng</th>
+                  <th>Tỷ lệ</th>
+                  <th>Thời lượng</th>
+                  <th class="col-actions">Xem</th>
+                </tr>
+              </thead>
+              <tbody id="ui-history-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="empty-state hidden" id="ui-history-empty">
+          <div class="empty-title">Tài khoản này chưa làm bài nào</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- ==================== HISTORY DETAIL MODAL ==================== -->
-  <div class="modal-backdrop hidden" id="modal-detail" role="dialog" aria-modal="true" aria-labelledby="modal-detail-title">
+  <div class="modal-backdrop modal-top hidden" id="modal-detail" role="dialog" aria-modal="true" aria-labelledby="modal-detail-title">
     <div class="modal-panel">
       <div class="modal-header">
         <div>
@@ -419,7 +521,7 @@
   </div>
 
   <!-- FOOTER -->
-  <footer class="site-footer">
+  <footer class="site-footer hidden" id="site-footer">
     <div class="footer-inner">
       <span>Ngân hàng 273 câu trắc nghiệm An toàn thông tin</span>
       <span class="footer-sep">·</span>
