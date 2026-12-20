@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Trắc Nghiệm An Toàn Thông Tin — Form Đen Trắng</title>
+  <meta name="description" content="Ứng dụng trắc nghiệm An toàn thông tin 273 câu hỏi, trộn ngẫu nhiên câu hỏi & đáp án, hiển thị điểm đúng/tổng và lưu lịch sử theo tài khoản.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- TOP HEADER -->
+  <header class="site-header" id="site-header">
+    <div class="header-inner">
+      <button type="button" class="brand" id="btn-brand" title="Về trang cấu hình bài làm">
+        <span class="brand-mark">[ ATTT ]</span>
+        <span class="brand-name">TRẮC NGHIỆM</span>
+      </button>
+
+      <nav class="header-nav hidden" id="header-nav" aria-label="Điều hướng chính">
+        <button type="button" class="nav-btn active" data-nav="setup" id="nav-setup">
+          Làm bài
+        </button>
+        <button type="button" class="nav-btn" data-nav="history" id="nav-history">
+          Lịch sử <span class="badge-count" id="nav-history-count">0</span>
+        </button>
+      </nav>
+
+      <div class="header-actions">
+        <button type="button" class="btn btn-outline btn-sm" id="btn-theme-toggle" title="Đổi giao diện Sáng / Tối (Đen - Trắng)">
+          <span id="theme-label">Tối</span>
+        </button>
+        <div class="user-chip hidden" id="user-chip">
+          <span class="user-handle" id="header-username">@user</span>
+          <button type="button" class="btn btn-outline btn-sm" id="btn-logout">Đăng xuất</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="page-main">
+    <!-- ==================== VIEW 1: AUTH ==================== -->
+    <section id="view-auth" class="view">
+      <div class="auth-layout">
+        <div class="auth-intro">
+          <div class="eyebrow">NGÂN HÀNG CÂU HỎI / 273 CÂU</div>
+          <h1 class="auth-title">Luyện thi trắc nghiệm An toàn thông tin.</h1>
+          <p class="auth-desc">
+            Giao diện form đen trắng tối giản, tập trung tuyệt đối vào nội dung câu hỏi.
+            Mỗi lượt làm và mỗi lần ấn <strong>Làm lại</strong> đều tự động trộn ngẫu nhiên
+            cả thứ tự câu hỏi lẫn thứ tự đáp án A / B / C / D.
+          </p>
+          <ul class="auth-features">
+            <li><span class="mono-tag">01</span> Hiển thị rõ số câu trả lời đúng / tổng số câu hỏi</li>
+            <li><span class="mono-tag">02</span> Trộn ngẫu nhiên câu hỏi &amp; đáp án mỗi lượt làm lại</li>
+            <li><span class="mono-tag">03</span> Lưu riêng lịch sử làm bài theo từng tài khoản</li>
+            <li><span class="mono-tag">04</span> Hoạt động 24/24 miễn phí, không cần máy chủ backend</li>
+          </ul>
+        </div>
+
+        <div class="card auth-card">
+          <div class="auth-tabs" role="tablist">
+            <button type="button" class="auth-tab active" role="tab" aria-selected="true" id="tab-login">
+              Đăng nhập
+            </button>
+            <button type="button" class="auth-tab" role="tab" aria-selected="false" id="tab-register">
+              Đăng ký
+            </button>
+          </div>
+
+          <div class="alert hidden" id="auth-alert" role="alert"></div>
+
+          <!-- Login Form -->
+          <form id="form-login" class="auth-form" autocomplete="on" novalidate>
+            <div class="field">
+              <label for="login-username">Tên đăng nhập</label>
+              <input type="text" id="login-username" name="username" placeholder="vd: sinhvien01" autocomplete="username" required>
+            </div>
+            <div class="field">
+              <label for="login-password">Mật khẩu</label>
+              <input type="password" id="login-password" name="password" placeholder="Nhập mật khẩu" autocomplete="current-password" required>
+            </div>
+            <button type="submit" class="btn btn-primary btn-block btn-lg">
+              Đăng nhập →
+            </button>
+          </form>
+
+          <!-- Register Form -->
+          <form id="form-register" class="auth-form hidden" autocomplete="off" novalidate>
+            <div class="field">
+              <label for="reg-username">Tên đăng nhập <span class="label-hint">(a-z, 0-9, _, -, từ 3 ký tự)</span></label>
+              <input type="text" id="reg-username" name="username" placeholder="vd: antt_2026" required>
+            </div>
+            <div class="field">
+              <label for="reg-display">Tên hiển thị <span class="label-hint">(không bắt buộc)</span></label>
+              <input type="text" id="reg-display" name="displayName" placeholder="vd: Nguyễn Văn A">
+            </div>
+            <div class="field">
+              <label for="reg-password">Mật khẩu <span class="label-hint">(tối thiểu 4 ký tự)</span></label>
+              <input type="password" id="reg-password" name="password" placeholder="Tạo mật khẩu" autocomplete="new-password" required>
+            </div>
+            <div class="field">
+              <label for="reg-confirm">Xác nhận mật khẩu</label>
+              <input type="password" id="reg-confirm" name="confirmPassword" placeholder="Nhập lại mật khẩu" autocomplete="new-password" required>
+            </div>
+            <button type="submit" class="btn btn-primary btn-block btn-lg">
+              Tạo tài khoản →
+            </button>
+          </form>
+
+          <!-- Saved accounts quick-pick -->
+          <div class="saved-accounts hidden" id="saved-accounts-wrap">
+            <div class="saved-accounts-title">Tài khoản đã lưu trên máy này</div>
+            <div class="saved-accounts-list" id="saved-accounts-list"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 2: SETUP ==================== -->
+    <section id="view-setup" class="view hidden">
+      <div class="section-header">
+        <div>
+          <div class="eyebrow">BẢNG ĐIỀU KHIỂN / PHIÊN MỚI</div>
+          <h1 class="page-title" id="setup-greeting">Xin chào!</h1>
+        </div>
+        <button type="button" class="btn btn-outline" id="btn-setup-history">
+          Xem lịch sử tài khoản →
+        </button>
+      </div>
+
+      <!-- KPI Cards -->
+      <div class="kpi-grid">
+        <div class="card kpi-card">
+          <div class="kpi-label">Số lần làm bài</div>
+          <div class="kpi-value" id="kpi-attempts">0</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label">Điểm trung bình</div>
+          <div class="kpi-value" id="kpi-avg">—</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label">Điểm cao nhất</div>
+          <div class="kpi-value" id="kpi-best">—</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label">Tổng câu đã trả lời</div>
+          <div class="kpi-value" id="kpi-answered">0</div>
+        </div>
+      </div>
+
+      <!-- Quiz Setup Form -->
+      <div class="card setup-card">
+        <div class="setup-card-head">
+          <h2 class="card-title">Cấu hình bài trắc nghiệm</h2>
+          <span class="mono-badge" id="setup-pool-badge">273 câu khả dụng</span>
+        </div>
+
+        <form id="form-setup" class="setup-form">
+          <div class="field">
+            <label for="setup-scope">1. Phạm vi câu hỏi</label>
+            <select id="setup-scope" name="scope"></select>
+          </div>
+
+          <div class="field">
+            <label>2. Số lượng câu hỏi</label>
+            <div class="pill-group" id="setup-count-group" role="radiogroup" aria-label="Số lượng câu hỏi">
+              <button type="button" class="pill-btn" data-count="10">10 câu</button>
+              <button type="button" class="pill-btn active" data-count="20">20 câu</button>
+              <button type="button" class="pill-btn" data-count="40">40 câu</button>
+              <button type="button" class="pill-btn" data-count="50">50 câu</button>
+              <button type="button" class="pill-btn" data-count="100">100 câu</button>
+              <button type="button" class="pill-btn" data-count="all">Tất cả</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label>3. Chế độ làm bài</label>
+            <div class="mode-grid">
+              <label class="mode-option active" data-mode="practice">
+                <input type="radio" name="mode" value="practice" checked>
+                <div class="mode-option-title">Luyện tập (Hiện đúng/sai ngay)</div>
+                <div class="mode-option-desc">
+                  Chọn đáp án là biết ngay đúng hay sai, đồng thời cập nhật trực tiếp bộ đếm <strong>Đúng: X / Tổng</strong>.
+                </div>
+              </label>
+              <label class="mode-option" data-mode="exam">
+                <input type="radio" name="mode" value="exam">
+                <div class="mode-option-title">Thi thử (Chấm khi nộp bài)</div>
+                <div class="mode-option-desc">
+                  Ẩn đáp án đúng trong lúc làm bài; có thể đổi đáp án tự do và chỉ chấm điểm <strong>X / Tổng</strong> khi nộp.
+                </div>
+              </label>
+            </div>
+          </div>
+
+          <div class="shuffle-notice">
+            <span class="shuffle-icon" aria-hidden="true">⇄</span>
+            <span>
+              <strong>Tự động xáo trộn:</strong> Thứ tự câu hỏi và thứ tự đáp án A / B / C / D trong mỗi câu luôn được trộn ngẫu nhiên mỗi lượt bắt đầu và mỗi lần ấn <strong>Làm lại</strong>.
+            </span>
+          </div>
+
+          <div class="setup-footer">
+            <button type="submit" class="btn btn-primary btn-lg" id="btn-start-quiz">
+              BẮT ĐẦU LÀM BÀI →
+            </button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 3: QUIZ ==================== -->
+    <section id="view-quiz" class="view hidden">
+      <!-- Sticky Status Bar -->
+      <div class="quiz-toolbar">
+        <div class="quiz-toolbar-left">
+          <div class="score-pill" id="quiz-score-pill">
+            <span class="score-pill-label" id="quiz-score-label">Đúng:</span>
+            <span class="score-pill-value" id="quiz-score-value">0 / 20</span>
+          </div>
+          <div class="timer-pill" id="quiz-timer" title="Thời gian đã làm">00:00</div>
+        </div>
+        <div class="quiz-toolbar-right">
+          <button type="button" class="btn btn-outline btn-sm" id="btn-quiz-retry" title="Tạo lượt mới, trộn lại toàn bộ câu hỏi và đáp án">
+            ↻ Làm lại (Trộn mới)
+          </button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-quiz-submit">
+            Nộp bài
+          </button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-quiz-exit">
+            Thoát
+          </button>
+        </div>
+      </div>
+
+      <div class="progress-track" aria-hidden="true">
+        <div class="progress-fill" id="quiz-progress-fill"></div>
+      </div>
+
+      <div class="quiz-layout">
+        <!-- Main Question Card -->
+        <article class="card question-card">
+          <div class="question-meta">
+            <span class="question-counter" id="q-counter">CÂU 01 / 20</span>
+            <div class="question-tags">
+              <span class="meta-tag" id="q-chapter">Chương 1</span>
+              <span class="meta-tag meta-id" id="q-orig-id">#1</span>
+            </div>
+          </div>
+
+          <h2 class="question-text" id="q-text">Đang tải câu hỏi...</h2>
+
+          <div class="options-list" id="q-options" role="group" aria-label="Các đáp án"></div>
+
+          <div class="feedback-strip hidden" id="q-feedback" role="status"></div>
+
+          <div class="question-nav">
+            <button type="button" class="btn btn-outline" id="btn-prev-q">← Câu trước</button>
+            <div class="keyboard-hint">Phím <code>A–D</code> / <code>1–4</code> để chọn · <code>←</code> <code>→</code> chuyển câu</div>
+            <button type="button" class="btn btn-primary" id="btn-next-q">Câu tiếp theo →</button>
+          </div>
+        </article>
+
+        <!-- Question Map Sidebar -->
+        <aside class="card map-card" aria-label="Danh sách câu hỏi">
+          <div class="map-header">
+            <h3 class="map-title">Danh sách câu</h3>
+            <span class="map-progress-text" id="map-answered-text">0/20</span>
+          </div>
+          <div class="map-grid" id="q-map-grid"></div>
+          <div class="map-legend" id="map-legend"></div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 4: RESULT ==================== -->
+    <section id="view-result" class="view hidden">
+      <div class="card result-hero">
+        <div class="eyebrow" id="res-scope-label">KẾT QUẢ BÀI LÀM</div>
+        <div class="result-fraction-wrap">
+          <div class="result-fraction" id="res-fraction">0 / 0</div>
+          <div class="result-fraction-caption">Số câu trả lời đúng / Tổng số câu hỏi</div>
+        </div>
+
+        <div class="result-stats-grid">
+          <div class="result-stat">
+            <span class="result-stat-label">Tỷ lệ đúng</span>
+            <span class="result-stat-value" id="res-percent">0%</span>
+          </div>
+          <div class="result-stat">
+            <span class="result-stat-label">Số câu sai</span>
+            <span class="result-stat-value" id="res-wrong">0</span>
+          </div>
+          <div class="result-stat">
+            <span class="result-stat-label">Chưa trả lời</span>
+            <span class="result-stat-value" id="res-unanswered">0</span>
+          </div>
+          <div class="result-stat">
+            <span class="result-stat-label">Thời gian làm</span>
+            <span class="result-stat-value" id="res-duration">00:00</span>
+          </div>
+        </div>
+
+        <div class="saved-confirm" id="res-saved-note">
+          ✓ Đã lưu kết quả vào lịch sử tài khoản
+        </div>
+
+        <div class="result-actions">
+          <button type="button" class="btn btn-primary btn-lg" id="btn-res-retry">
+            ↻ Làm lại (Trộn câu hỏi &amp; đáp án)
+          </button>
+          <button type="button" class="btn btn-outline hidden" id="btn-res-review-wrong">
+            Ôn lại các câu sai (0 câu)
+          </button>
+          <button type="button" class="btn btn-outline" id="btn-res-setup">
+            Cấu hình bộ đề khác
+          </button>
+          <button type="button" class="btn btn-outline" id="btn-res-history">
+            Xem lịch sử tài khoản
+          </button>
+        </div>
+      </div>
+
+      <div class="review-section">
+        <div class="review-header">
+          <h2 class="card-title">Xem lại chi tiết bài làm</h2>
+          <div class="filter-tabs" id="res-filter-tabs" role="tablist">
+            <button type="button" class="filter-tab active" data-filter="all" id="res-tab-all">Tất cả (0)</button>
+            <button type="button" class="filter-tab" data-filter="wrong" id="res-tab-wrong">Câu sai / Bỏ trống (0)</button>
+            <button type="button" class="filter-tab" data-filter="correct" id="res-tab-correct">Câu đúng (0)</button>
+          </div>
+        </div>
+        <div class="review-list" id="res-review-list"></div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 5: HISTORY ==================== -->
+    <section id="view-history" class="view hidden">
+      <div class="section-header">
+        <div>
+          <div class="eyebrow">LƯU TRỮ TRÊN TÀI KHOẢN</div>
+          <h1 class="page-title" id="hist-title">Lịch sử làm bài</h1>
+        </div>
+        <div class="history-tools">
+          <button type="button" class="btn btn-outline btn-sm" id="btn-hist-export">
+            ↓ Xuất sao lưu (.json)
+          </button>
+          <label class="btn btn-outline btn-sm file-btn" for="hist-import-input">
+            ↑ Nhập sao lưu (.json)
+          </label>
+          <input type="file" id="hist-import-input" accept="application/json,.json" class="sr-only">
+          <button type="button" class="btn btn-outline btn-sm" id="btn-hist-clear">
+            Xóa tất cả
+          </button>
+        </div>
+      </div>
+
+      <div class="alert hidden" id="hist-alert" role="status"></div>
+
+      <div class="kpi-grid kpi-grid-compact">
+        <div class="card kpi-card">
+          <div class="kpi-label">Tổng số lượt</div>
+          <div class="kpi-value" id="hist-kpi-attempts">0</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label">Điểm trung bình</div>
+          <div class="kpi-value" id="hist-kpi-avg">—</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label">Điểm cao nhất</div>
+          <div class="kpi-value" id="hist-kpi-best">—</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label">Câu đang cần ôn lại</div>
+          <div class="kpi-value" id="hist-kpi-wrong-pool">0</div>
+        </div>
+      </div>
+
+      <div class="card history-card">
+        <div class="table-wrap" id="hist-table-wrap">
+          <table class="history-table">
+            <thead>
+              <tr>
+                <th>Thời gian</th>
+                <th>Phạm vi / Chế độ</th>
+                <th>Kết quả (Đúng / Tổng)</th>
+                <th>Tỷ lệ</th>
+                <th>Thời lượng</th>
+                <th class="col-actions">Thao tác</th>
+              </tr>
+            </thead>
+            <tbody id="hist-tbody"></tbody>
+          </table>
+        </div>
+        <div class="empty-state hidden" id="hist-empty">
+          <div class="empty-title">Chưa có lịch sử làm bài nào</div>
+          <p class="empty-desc">Hãy hoàn thành một bài trắc nghiệm đầu tiên để kết quả được lưu vào tài khoản này.</p>
+          <button type="button" class="btn btn-primary" id="btn-hist-start">Bắt đầu làm bài →</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== HISTORY DETAIL MODAL ==================== -->
+  <div class="modal-backdrop hidden" id="modal-detail" role="dialog" aria-modal="true" aria-labelledby="modal-detail-title">
+    <div class="modal-panel">
+      <div class="modal-header">
+        <div>
+          <div class="eyebrow" id="modal-detail-meta">CHI TIẾT LƯỢT LÀM</div>
+          <h2 class="modal-title" id="modal-detail-title">0 / 0 câu đúng</h2>
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" id="btn-modal-close">Đóng ✕</button>
+      </div>
+      <div class="modal-body" id="modal-detail-body"></div>
+    </div>
+  </div>
+
+  <!-- FOOTER -->
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <span>Ngân hàng 273 câu trắc nghiệm An toàn thông tin</span>
+      <span class="footer-sep">·</span>
+      <span>Dữ liệu tài khoản &amp; lịch sử lưu cục bộ trên trình duyệt (hỗ trợ xuất/nhập JSON)</span>
+    </div>
+  </footer>
+
+  <script src="questions.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
